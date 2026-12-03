@@ -1,0 +1,12 @@
+{
+ "destination_url": "https://h5m4wcqov02r.tnmr.org/hls2/02/02795/npf6egmogmms_h/master.m3u8?t=8VDztwOs7g24jj5d6rpWET8bTjSb7OeVICd7QiA1IcA&s=1796327647&e=28800&f=13975916&i=0&sp=0",
+ "request_headers": {
+  "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36",
+  "referer": "https://lulustream.com/e/npf6egmogmms"
+ },
+ "stream_transformer": "ts_stream",
+ "mediaflow_proxy_url": "http://192.168.1.15:18888/proxy/hls/manifest.m3u8",
+ "query_params": {
+  "api_password": "REDACTED"
+ }
+}

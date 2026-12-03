@@ -1,0 +1,19 @@
+{
+ "destination_url": "https://prx-1566-ant-r.vmpx.online/hls2/03/02120/k2lld1h5ulli_n/master.m3u8?t=0MHZInIXQg7oiKCIyBzrD9VqEO_mZv1KBADRCDdtow4=&s=1796327648&e=43200&v=&srv=box-1552-e&i=0&sp=0&asn=0",
+ "request_headers": {
+  "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36",
+  "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+  "Accept-Language": "en-US,en;q=0.9",
+  "Connection": "keep-alive",
+  "Cookie": "cf_turnstile_demo_pass_k2lld1h5ulli=1",
+  "Referer": "https://vidmoly.net/embed-k2lld1h5ulli.html",
+  "Sec-Fetch-Dest": "document",
+  "Sec-Fetch-Mode": "navigate",
+  "Sec-Fetch-Site": "same-origin",
+  "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36"
+ },
+ "mediaflow_proxy_url": "http://192.168.1.15:18888/proxy/hls/manifest.m3u8",
+ "query_params": {
+  "api_password": "REDACTED"
+ }
+}

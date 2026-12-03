@@ -1,0 +1,11 @@
+{
+ "destination_url": "https://asw188q.cloudatacdn.com/u5kj3vxsrxdlsdgge7dt6ykhlpqylashrzapawrovrkww3gnekvpeskdr4uq/syoo2fwnm0~123456789?token=g2g9ghh3ocp3g8zfabq5s7h1&expiry=1796327643",
+ "request_headers": {
+  "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36",
+  "referer": "https://playmogo.com/"
+ },
+ "mediaflow_proxy_url": "http://192.168.1.15:18888/proxy/stream",
+ "query_params": {
+  "api_password": "REDACTED"
+ }
+}
