@@ -21,7 +21,7 @@ const env = (): Env => ({
   DATA_DIR: mkdtempSync(join(tmpdir(), 'pls-')),
 });
 
-async function start(route: Route = () => undefined, opts: { env?: Env; extractTimeoutMs?: number } = {}) {
+async function start(route: Route = () => undefined, opts: { env?: Env; extractTimeoutMs?: number; budgetMs?: number } = {}) {
   const calls: URL[] = [];
   const logs: unknown[] = [];
   const fakeFetch = async (input: string | URL | Request, init: RequestInit = {}) => {
@@ -31,7 +31,7 @@ async function start(route: Route = () => undefined, opts: { env?: Env; extractT
     if (!res) throw new Error(`unrouted fetch ${url}`);
     return res;
   };
-  const app = createApp({ env: opts.env ?? env(), fetch: fakeFetch as typeof fetch, log: (e) => logs.push(e), extractTimeoutMs: opts.extractTimeoutMs });
+  const app = createApp({ env: opts.env ?? env(), fetch: fakeFetch as typeof fetch, log: (e) => logs.push(e), extractTimeoutMs: opts.extractTimeoutMs, budgetMs: opts.budgetMs });
   const server = createServer(app).listen(0);
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   test.after(() => server.close());
@@ -354,4 +354,57 @@ test('lazy mode: MediaFlow redirect URLs, no extraction inside /stream', async (
   assert.equal(u.searchParams.get('d'), 'https://lulustream.com/e/npf6egmogmms');
   assert.equal(u.searchParams.get('redirect_stream'), 'true');
   assert.equal(u.searchParams.get('api_password'), 'mf-pass');
+});
+
+// ---- review fixes ----
+
+test('request budget: a hanging site gives an empty list in time, logged, never 500', async () => {
+  const hang: Route = (u, init) =>
+    u.hostname === 'zaluknij.cc' ? new Promise((_, reject) => init.signal!.addEventListener('abort', () => reject(init.signal!.reason))) : undefined;
+  const s = await start(web(hang), { env: solvedEnv(), budgetMs: 50 });
+  const t0 = Date.now();
+  assert.deepEqual(await streams(s, 'tt1375666'), []);
+  assert.ok(Date.now() - t0 < 1000);
+  assert.ok(s.logs.some((l) => /budget|timeout|abort/i.test(JSON.stringify(l))));
+});
+
+test('budget holds even when a stage ignores the abort signal', async () => {
+  const never: Route = (u) => (u.hostname === 'zaluknij.cc' ? new Promise(() => {}) : undefined);
+  const s = await start(web(never), { env: solvedEnv(), budgetMs: 50 });
+  assert.deepEqual(await streams(s, 'tt1375666'), []);
+});
+
+test('unknown year keeps the first name match in search order', async () => {
+  const noYear = (u: URL) => (u.hostname === 'api.themoviedb.org' ? json(fx('tmdb/find-tt1160419.json').replace(/"release_date":"[^"]*"/, '"release_date":""')) : undefined);
+  const s = await start(web(noYear), { env: solvedEnv() });
+  await streams(s, 'tt1160419');
+  assert.deepEqual(s.calls.filter((c) => c.pathname.startsWith('/film/')).map((c) => c.pathname), ['/film/diuna-dune-2021']);
+});
+
+test('a failed extraction is retried after its short TTL expires', async (t) => {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const s = await start(web(), { env: solvedEnv() });
+  const vidoza = () => s.calls.filter((c) => c.searchParams.get('host') === 'Vidoza').length;
+  await streams(s, 'tt1375666');
+  await streams(s, 'tt1375666');
+  assert.equal(vidoza(), 1);
+  now += 2 * 60_000 + 1;
+  await streams(s, 'tt1375666');
+  assert.equal(vidoza(), 2);
+});
+
+test('configure with no source checked asks for one', async () => {
+  const { base } = await start();
+  const page = await (await fetch(`${base}/configure?submitted=1`)).text();
+  assert.match(page, /Wybierz co najmniej jedno źródło\./);
+  assert.doesNotMatch(await (await fetch(`${base}/configure`)).text(), /Wybierz co najmniej/);
+});
+
+test('Byparr non-JSON error is logged with its HTTP status', async () => {
+  const byparr: Route = (u) => (u.origin === 'http://byparr:8191' ? html('<html>Bad Gateway</html>', 502) : undefined);
+  const s = await start(web(byparr));
+  await streams(s, 'tt1375666');
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(s.logs.some((l) => /solve failed.*502/.test(JSON.stringify(l))));
 });
