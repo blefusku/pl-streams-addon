@@ -26,7 +26,9 @@ export async function extract(o: Opts, l: Link, signal?: AbortSignal): Promise<s
   const res = await o.fetch(`${o.url}/extractor/video?${q}`, { signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(o.timeoutMs)]) : AbortSignal.timeout(o.timeoutMs) });
   if (!res.ok) throw new Error(`MediaFlow ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const j = await res.json();
-  const out = new URL(j.mediaflow_proxy_url ? new URL(j.mediaflow_proxy_url).pathname : ENDPOINTS[j.mediaflow_endpoint], o.publicUrl);
+  const path = j.mediaflow_proxy_url ? new URL(j.mediaflow_proxy_url).pathname : ENDPOINTS[j.mediaflow_endpoint];
+  if (!path) throw new Error(`MediaFlow: unknown endpoint ${j.mediaflow_endpoint}`);
+  const out = new URL(path, o.publicUrl);
   out.searchParams.set('api_password', o.password);
   out.searchParams.set('d', j.destination_url);
   for (const [k, v] of Object.entries(j.request_headers ?? {})) out.searchParams.set(`h_${k}`, String(v));
