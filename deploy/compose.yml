@@ -1,5 +1,5 @@
 # docker-host, LAN only (PLS-5 stage 1). Run from /root/plstreams: docker compose -f deploy/compose.yml --env-file .env up -d --build
-# .env: SECRET_KEY, TMDB_API_KEY, MEDIAFLOW_PASSWORD, MEDIAFLOW_PUBLIC_URL (LAN address of MediaFlow), LAN_IP.
+# .env: SECRET_KEY, TMDB_API_KEY, MEDIAFLOW_PASSWORD, MEDIAFLOW_PUBLIC_URL (LAN address of MediaFlow), ADDON_PUBLIC_URL, LAN_IP.
 name: plstreams
 services:
   addon:
