@@ -18,12 +18,12 @@ const ENDPOINTS: Record<string, string> = { hls_manifest_proxy: '/proxy/hls/mani
 type Opts = { fetch: typeof fetch; url: string; publicUrl: string; password: string; timeoutMs: number };
 
 /**
- * Resolves an embed to a playable MediaFlow proxy URL. The password goes to MediaFlow in a header (it logs
- * query strings); the player URL must carry it as `api_password`, as MediaFlow requires.
+ * Resolves an embed to a playable MediaFlow proxy URL. The password goes as the `api_password` query parameter:
+ * mediaflow-proxy-light accepts no header, and the player URL must carry it the same way.
  */
 export async function extract(o: Opts, l: Link, signal?: AbortSignal): Promise<string> {
-  const q = new URLSearchParams({ host: extractorFor(l), d: l.embedUrl, redirect_stream: 'false' });
-  const res = await o.fetch(`${o.url}/extractor/video?${q}`, { headers: { api_password: o.password }, signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(o.timeoutMs)]) : AbortSignal.timeout(o.timeoutMs) });
+  const q = new URLSearchParams({ host: extractorFor(l), d: l.embedUrl, redirect_stream: 'false', api_password: o.password });
+  const res = await o.fetch(`${o.url}/extractor/video?${q}`, { signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(o.timeoutMs)]) : AbortSignal.timeout(o.timeoutMs) });
   if (!res.ok) throw new Error(`MediaFlow ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const j = await res.json();
   const out = new URL(j.mediaflow_proxy_url ? new URL(j.mediaflow_proxy_url).pathname : ENDPOINTS[j.mediaflow_endpoint], o.publicUrl);

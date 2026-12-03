@@ -125,8 +125,7 @@ function web(overrides: Route = () => undefined): Route {
       try { return html(fx(`zaluknij/movie-${page}.html`)); } catch { return html('not found', 404); }
     }
     if (url.origin === 'http://mediaflow:8888' && url.pathname === '/extractor/video') {
-      assert.equal(h.get('api_password'), 'mf-pass', 'password goes in a header');
-      assert.equal(url.searchParams.get('api_password'), null, 'never in the query');
+      assert.equal(url.searchParams.get('api_password'), 'mf-pass', 'light takes the password only in the query');
       assert.equal(url.searchParams.get('redirect_stream'), 'false');
       const f = EXTRACT[url.searchParams.get('host')!];
       return f ? json(fx(`mediaflow/${f}.json`), Number(f.slice(-3))) : json(fx('mediaflow/extractor-savefiles-500.json'), 500);
