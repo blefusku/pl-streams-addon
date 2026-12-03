@@ -167,6 +167,9 @@ test('movie with PL title different from original: playable MediaFlow streams wi
   assert.match(voe.description, /Lektor/);
   assert.match(voe.description, /720p/);
   assert.match(voe.description, /zaluknij/);
+  // torrent-like filename so AIOStreams parses title, year, resolution, language and PL regex
+  assert.equal(voe.behaviorHints.filename, 'Inception.aka.Incepcja.2010.720p.WEB-DL.PL.LEKTOR-zaluknij.mp4');
+  assert.equal(voe.behaviorHints.indexer, 'voe.sx');
   // AIOStreams marks URLs ending in .m3u8 as live, so players get an addon redirect instead
   assert.match(voe.url, new RegExp(`^${s.base}/play/[\\w-]+$`));
   assert.ok(!voe.url.includes('mf-pass'), 'MediaFlow password hidden from AIOStreams');
@@ -311,6 +314,8 @@ test('series episode: TMDB → series page (nearest year) → episode page → s
   const list = await streams(s, 'tt5180504:1:1', 'series');
   // episode: voe, doodstream, vidmoly x2 each; vidoza dead, savefiles has no extractor, lulustream skipped
   assert.equal(list.length, 6);
+  const voe = list.find((x) => x.description.includes('voe.sx'))!;
+  assert.match(String(voe.behaviorHints.filename), /^The\.Witcher\.aka\.Wiedzmin\.S01E01\.720p\.WEB-DL\.PL\.[A-Z]+-zaluknij\.mp4$/);
   const pages = s.calls.filter((c) => c.pathname.startsWith('/serial-online/')).map((c) => c.pathname);
   assert.ok(pages.includes('/serial-online/wiedzmin-the-witcher/16029/odcinek-1'));
   assert.equal(pages.filter((p) => p === '/serial-online/1029/wiedzmin-the-witcher').length, 1, 'series page fetched once');

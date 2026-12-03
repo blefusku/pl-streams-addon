@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { decrypt, decryptConfig, encrypt, encryptConfig, SOURCES } from './config.ts';
 import { cloudflareClient } from './cloudflare.ts';
-import { findTitle } from './tmdb.ts';
+import { findTitle, type Title } from './tmdb.ts';
 import { episodeUrl, findPage, parseLinks, type Link } from './zaluknij.ts';
 import { extract, extractorFor, lazyUrl } from './mediaflow.ts';
 
@@ -37,15 +37,32 @@ const MANIFEST = {
 const VERSIONS: Record<string, string> = { Lektor: 'Lektor PL', Polski: 'PL', Dubbing: 'Dubbing PL', Napisy: 'Napisy PL' };
 const QUALITIES: Record<string, string> = { wysoka: '720p', 'średnia': '720p', niska: 'CAM' };
 
-function toStream(l: Link, url: string) {
+const RELEASE: Record<string, string> = { 'Lektor PL': 'PL.LEKTOR', PL: 'PL', 'Dubbing PL': 'PL.DUBBING', 'Napisy PL': 'PL.NAPISY' };
+const dots = (s: string) => s.replace(/ł/g, 'l').replace(/Ł/g, 'L').normalize('NFD').replace(/\p{M}/gu, '').replace(/[^A-Za-z0-9]+/g, '.').replace(/^\.|\.$/g, '');
+const pad = (n: string) => n.padStart(2, '0');
+
+/** Torrent-like name for AIOStreams' parser: original title first (its title matching splits on "aka"), PL title after. */
+function releaseName(t: Title, l: Link, version: string, quality: string, id: string) {
+  const [, season, episode] = id.split(':');
+  const title = t.original === t.title ? dots(t.title) : `${dots(t.original)}.aka.${dots(t.title)}`;
+  const when = season ? `S${pad(season)}E${pad(episode)}` : t.year || '';
+  const source = quality === 'CAM' ? 'CAM' : `${quality}.WEB-DL`;
+  return [title, when, source, RELEASE[version] ?? 'PL'].filter(Boolean).join('.') + `-${l.service}.mp4`;
+}
+
+function toStream(t: Title, id: string, l: Link, url: string) {
   const version = VERSIONS[l.version] ?? l.version;
   const quality = QUALITIES[l.quality.toLowerCase()] ?? 'SD';
   return {
     name: `PL Streams\n${quality}`,
     description: [version, quality, l.service, l.hosting].join(' · '),
     url,
-    // no notWebReady: MediaFlow URLs are HTTPS with CORS; no filename: zaluknij does not give one
-    behaviorHints: { bingeGroup: `plstreams-${l.service}-${version}-${l.hosting}` },
+    // no notWebReady: MediaFlow URLs are HTTPS with CORS
+    behaviorHints: {
+      bingeGroup: `plstreams-${l.service}-${version}-${l.hosting}`,
+      filename: releaseName(t, l, version, quality, id),
+      indexer: l.hosting,
+    },
   };
 }
 
@@ -87,8 +104,6 @@ export function createApp(deps: Deps) {
   const orEmpty = (long: number) => (v: unknown) => (v && (!Array.isArray(v) || v.length) ? long : TTL.empty);
 
   async function titleStreams(id: string, type: string, ms: Record<string, number>, signal: AbortSignal, base: string) {
-    // AIOStreams marks URLs ending in .m3u8 as live (no seeking): hand out an addon redirect, MediaFlow URL encrypted
-    const play = (l: Link, url: string) => toStream(l, `${base}/play/${encrypt(url, env.SECRET_KEY)}`);
     const get = (url: string) => zget(url, signal);
     const time = async <T>(stage: string, fn: () => Promise<T>) => {
       const t0 = Date.now();
@@ -105,10 +120,12 @@ export function createApp(deps: Deps) {
       if (title.type !== type) return log({ msg: 'tmdb: type mismatch', imdb, requested: type, found: title.type }), undefined;
       if (!title.year) log({ msg: 'tmdb: unknown year, matching by title only', imdb });
       const found = await time('search', () => findPage(get, title));
-      if (!found) log({ msg: 'zaluknij: no match', imdb, title: title.title, original: title.original, year: title.year });
-      return found;
+      if (!found) return log({ msg: 'zaluknij: no match', imdb, title: title.title, original: title.original, year: title.year }), undefined;
+      return { ...found, title };
     });
     if (!page) return [];
+    // AIOStreams marks URLs ending in .m3u8 as live (no seeking): hand out an addon redirect, MediaFlow URL encrypted
+    const play = (l: Link, url: string) => toStream(page.title, id, l, `${base}/play/${encrypt(url, env.SECRET_KEY)}`);
     const fresh = page.html; // series page HTML when the search just fetched it; used once,
     delete page.html; // then dropped so the 30-day cache keeps the URL only
     const linksUrl =
