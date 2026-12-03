@@ -102,7 +102,7 @@ const SERIES_PAGES: Record<string, string> = {
   '/serial-online/wiedzmin-the-witcher/16029/odcinek-1': 'episode-wiedzmin-the-witcher-s01e01',
 };
 const EXTRACT: Record<string, string> = {
-  Voe: 'extractor-voe-200', Doodstream: 'extractor-doodstream-200', FileLions: 'extractor-lulustream-200',
+  Voe: 'extractor-voe-light-200', Doodstream: 'extractor-doodstream-light-200', FileLions: 'extractor-lulustream-200',
   Vidmoly: 'extractor-vidmoly-200', Vidoza: 'extractor-vidoza-404', Streamtape: 'extractor-vidoza-404',
 };
 
@@ -125,8 +125,7 @@ function web(overrides: Route = () => undefined): Route {
       try { return html(fx(`zaluknij/movie-${page}.html`)); } catch { return html('not found', 404); }
     }
     if (url.origin === 'http://mediaflow:8888' && url.pathname === '/extractor/video') {
-      assert.equal(h.get('api_password'), 'mf-pass', 'password goes in a header');
-      assert.equal(url.searchParams.get('api_password'), null, 'never in the query');
+      assert.equal(url.searchParams.get('api_password'), 'mf-pass', 'light takes the password only in the query');
       assert.equal(url.searchParams.get('redirect_stream'), 'false');
       const f = EXTRACT[url.searchParams.get('host')!];
       return f ? json(fx(`mediaflow/${f}.json`), Number(f.slice(-3))) : json(fx('mediaflow/extractor-savefiles-500.json'), 500);
@@ -216,6 +215,15 @@ test('MediaFlow timeout or error on one link does not block the others', async (
   const s = await start(web(hang), { env: solvedEnv(), extractTimeoutMs: 50 });
   const list = await streams(s, 'tt1375666');
   assert.deepEqual(list.map((x) => x.description.split(' · ').at(-1)).sort(), ['lulustream.com', 'voe.sx', 'voe.sx']);
+});
+
+test('MediaFlow response without a known endpoint skips the link and logs it', async () => {
+  const odd: Route = (u) => (u.searchParams.get('host') === 'Doodstream' ? json(JSON.stringify({ destination_url: 'https://x.example/v.mp4', mediaflow_endpoint: 'new_endpoint' })) : undefined);
+  const s = await start(web(odd), { env: solvedEnv() });
+  const list = await streams(s, 'tt1375666');
+  assert.equal(list.length, 4);
+  assert.ok(!list.some((x) => x.url.includes('undefined')));
+  assert.ok(s.logs.some((l) => JSON.stringify(l).includes('unknown endpoint new_endpoint')));
 });
 
 test('changed zaluknij HTML gives an empty list, not 500', async () => {
