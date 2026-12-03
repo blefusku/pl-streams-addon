@@ -1,0 +1,24 @@
+# docker-host, LAN only (PLS-5 stage 1). Run from /root/plstreams: docker compose -f deploy/compose.yml --env-file .env up -d --build
+# .env: SECRET_KEY, TMDB_API_KEY, MEDIAFLOW_PASSWORD, MEDIAFLOW_PUBLIC_URL (LAN address of MediaFlow), LAN_IP.
+name: plstreams
+services:
+  addon:
+    build: ..
+    restart: unless-stopped
+    ports: ["${LAN_IP}:7000:7000"]
+    env_file: ../.env
+    environment:
+      MEDIAFLOW_URL: http://mediaflow:8888
+      BYPARR_URL: http://byparr:8191
+    volumes: ["addon-data:/data"] # Cloudflare cookie + caches
+  mediaflow:
+    image: ghcr.io/mhdzumair/mediaflow-proxy-light:latest
+    restart: unless-stopped
+    ports: ["${LAN_IP}:8889:8888"]
+    environment:
+      APP__AUTH__API_PASSWORD: ${MEDIAFLOW_PASSWORD}
+  byparr:
+    image: ghcr.io/thephaseless/byparr:latest
+    restart: unless-stopped
+volumes:
+  addon-data:
