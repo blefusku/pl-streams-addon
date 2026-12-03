@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+# Filman materials (APK, reverse engineering), kept out of git
+materials/
