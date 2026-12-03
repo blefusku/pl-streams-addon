@@ -7,6 +7,7 @@ services:
     environment:
       MEDIAFLOW_URL: http://mediaflow:8888
       MEDIAFLOW_PUBLIC_URL: ${MEDIAFLOW_PUBLIC_URL:-http://localhost:8888}
+      EXTRACT_MODE: ${EXTRACT_MODE:-}
       BYPARR_URL: http://byparr:8191
     volumes: ["addon-data:/data"]
   mediaflow:
