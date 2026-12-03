@@ -60,6 +60,8 @@ export function createApp(deps: Deps) {
   async function movieStreams(imdb: string) {
     const title = await findTitle(deps.fetch, env.TMDB_API_KEY, imdb);
     if (!title) return log({ msg: 'tmdb: unknown id', imdb }), [];
+    if (title.type !== 'movie') return log({ msg: 'tmdb: type mismatch', imdb, requested: 'movie', found: title.type }), [];
+    if (!title.year) log({ msg: 'tmdb: unknown year, matching by title only', imdb });
     const { page, links } = await zaluknijMovieLinks(zget, title);
     if (!page) return log({ msg: 'zaluknij: no match', imdb, title: title.title, original: title.original, year: title.year }), [];
     if (!links.length) log({ msg: 'zaluknij: no links on page (HTML changed?)', imdb, page });
@@ -84,7 +86,7 @@ export function createApp(deps: Deps) {
 
   function configurePage(req: IncomingMessage, url: URL) {
     const chosen = url.searchParams.getAll('sources');
-    const proto = req.headers['x-forwarded-proto'] ?? 'http';
+    const proto = String(req.headers['x-forwarded-proto'] ?? 'http').split(',')[0].trim();
     const manifest = chosen.length
       ? `${proto}://${req.headers.host}/${encryptConfig({ sources: chosen.filter((s) => SOURCES.includes(s)) }, env.SECRET_KEY)}/manifest.json`
       : '';

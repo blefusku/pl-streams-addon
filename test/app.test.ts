@@ -249,3 +249,30 @@ test('Cloudflare challenge: empty list now, one background Byparr solve, persist
   assert.equal((await streams(restarted, 'tt1375666')).length, 6);
   assert.equal(solves, 1);
 });
+
+test('movie request with only a TV result at TMDB gives an empty list and no zaluknij call', async () => {
+  const s = await start(web(), { env: solvedEnv() });
+  assert.deepEqual(await streams(s, 'tt5180504'), []);
+  assert.ok(!s.calls.some((c) => c.hostname === 'zaluknij.cc'));
+  assert.ok(s.logs.some((l) => /type/i.test(JSON.stringify(l))));
+});
+
+test('unknown release year at TMDB matches by title only and logs it', async () => {
+  const noYear = (u: URL) => (u.hostname === 'api.themoviedb.org' ? json(fx('tmdb/find-tt1375666.json').replace(/"release_date":"[^"]*"/, '"release_date":""')) : undefined);
+  const s = await start(web(noYear), { env: solvedEnv() });
+  assert.equal((await streams(s, 'tt1375666')).length, 6);
+  assert.ok(s.logs.some((l) => /year/i.test(JSON.stringify(l))));
+});
+
+test('MediaFlow non-JSON error keeps the HTTP status in the log', async () => {
+  const bad: Route = (u) => (u.searchParams.get('host') === 'Voe' ? html('<html>Bad Gateway</html>', 502) : undefined);
+  const s = await start(web(bad), { env: solvedEnv() });
+  await streams(s, 'tt1375666');
+  assert.ok(s.logs.some((l) => JSON.stringify(l).includes('502')));
+});
+
+test('configure page uses the first x-forwarded-proto value', async () => {
+  const { base } = await start();
+  const page = await (await fetch(`${base}/configure?sources=zaluknij`, { headers: { 'x-forwarded-proto': 'https, http' } })).text();
+  assert.match(page, /https:\/\/127\.0\.0\.1:\d+\/[^/]+\/manifest\.json/);
+});

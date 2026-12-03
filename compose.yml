@@ -10,11 +10,12 @@ services:
       BYPARR_URL: http://byparr:8191
     volumes: ["addon-data:/data"]
   mediaflow:
-    # light is the production choice; the full image (mhdzumair/mediaflow-proxy) has the same API
-    image: ${MEDIAFLOW_IMAGE:-mhdzumair/mediaflow-proxy:latest}
+    # light is the owner's choice; the full image (mhdzumair/mediaflow-proxy:latest) has the same API
+    image: ${MEDIAFLOW_IMAGE:-ghcr.io/mhdzumair/mediaflow-proxy-light:latest}
     ports: ["8888:8888"]
     environment:
-      API_PASSWORD: ${MEDIAFLOW_PASSWORD}
+      API_PASSWORD: ${MEDIAFLOW_PASSWORD} # full image
+      APP__AUTH__API_PASSWORD: ${MEDIAFLOW_PASSWORD} # light image
   byparr:
     image: ghcr.io/thephaseless/byparr:latest
 volumes:

@@ -31,13 +31,13 @@ function parseLinks(html: string): Link[] {
   });
 }
 
-/** Movie links for a TMDB title: search by PL title, then original; same name, year ±1, nearest year wins. */
+/** Movie links for a TMDB title: search by PL title, then original; same name, year ±1, nearest year wins (no year: first name match). */
 export async function zaluknijMovieLinks(get: (url: string) => Promise<string>, t: Title): Promise<{ page?: string; links: Link[] }> {
   const wanted = new Set([norm(t.title), norm(t.original)]);
   for (const q of new Set([t.title, t.original])) {
     const tiles = parseSearch(await get(`${BASE}/wyszukiwarka?phrase=${encodeURIComponent(q)}`));
     const best = tiles
-      .filter((x) => x.names.some((n) => wanted.has(n)) && Math.abs(x.year - t.year) <= 1)
+      .filter((x) => x.names.some((n) => wanted.has(n)) && (!t.year || Math.abs(x.year - t.year) <= 1))
       .sort((a, b) => Math.abs(a.year - t.year) - Math.abs(b.year - t.year))[0];
     if (best) return { page: best.url, links: parseLinks(await get(best.url)) };
   }
