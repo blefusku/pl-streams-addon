@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, mkdtempSync } from 'node:fs';
+import { readFileSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
@@ -9,7 +9,7 @@ import { createApp, type Env } from '../src/app.ts';
 
 const fx = (p: string) => readFileSync(new URL(`./fixtures/${p}`, import.meta.url), 'utf8');
 
-type Route = (url: URL, init: RequestInit) => Response | Promise<Response> | undefined;
+type Route = (url: URL, init: RequestInit) => Response | undefined | Promise<Response | undefined>;
 
 const env = (): Env => ({
   SECRET_KEY: 'test-secret',
@@ -82,4 +82,170 @@ test('a broken or tampered config gives a readable 400, not a crash', async () =
 test('unknown path is 404', async () => {
   const { get } = await start();
   assert.equal((await get('/nope')).status, 404);
+});
+
+// ---- movie streams ----
+
+const UA = 'Mozilla/5.0 Firefox/159.0';
+const html = (body: string, status = 200, headers: Record<string, string> = {}) =>
+  new Response(body, { status, headers: { 'content-type': 'text/html', ...headers } });
+const json = (body: string, status = 200) => new Response(body, { status, headers: { 'content-type': 'application/json' } });
+const challenge = () => html(fx('zaluknij/cf-challenge.html'), 403, { 'cf-mitigated': 'challenge' });
+
+const SEARCH: Record<string, string> = {
+  Incepcja: 'search-incepcja', Inception: 'search-empty', Kiler: 'search-kiler', Diuna: 'search-diuna', Dune: 'search-empty',
+  'Miś': 'search-mis', Mis: 'search-empty',
+};
+const EXTRACT: Record<string, string> = {
+  Voe: 'extractor-voe-200', Doodstream: 'extractor-doodstream-200', FileLions: 'extractor-lulustream-200',
+  Vidmoly: 'extractor-vidmoly-200', Vidoza: 'extractor-vidoza-404', Streamtape: 'extractor-vidoza-404',
+};
+
+/** Recorded web: TMDB, zaluknij (needs the solved cookie + UA), MediaFlow. */
+function web(overrides: Route = () => undefined): Route {
+  return async (url, init) => {
+    const o = await overrides(url, init);
+    if (o) return o;
+    const h = new Headers(init.headers);
+    if (url.hostname === 'api.themoviedb.org') {
+      assert.equal(url.searchParams.get('api_key'), 'tmdb-key');
+      const id = url.pathname.split('/').pop();
+      try { return json(fx(`tmdb/find-${id}.json`)); } catch { return json(fx('tmdb/find-empty.json')); }
+    }
+    if (url.hostname === 'zaluknij.cc') {
+      if (!h.get('cookie')?.includes('cf_clearance=ok') || h.get('user-agent') !== UA) return challenge();
+      if (url.pathname === '/wyszukiwarka') return html(fx(`zaluknij/${SEARCH[url.searchParams.get('phrase')!] ?? 'search-empty'}.html`));
+      const page = url.pathname.match(/^\/film\/(.+)$/)?.[1];
+      try { return html(fx(`zaluknij/movie-${page}.html`)); } catch { return html('not found', 404); }
+    }
+    if (url.origin === 'http://mediaflow:8888' && url.pathname === '/extractor/video') {
+      assert.equal(h.get('api_password'), 'mf-pass', 'password goes in a header');
+      assert.equal(url.searchParams.get('api_password'), null, 'never in the query');
+      assert.equal(url.searchParams.get('redirect_stream'), 'false');
+      const f = EXTRACT[url.searchParams.get('host')!];
+      return f ? json(fx(`mediaflow/${f}.json`), Number(f.slice(-3))) : json(fx('mediaflow/extractor-savefiles-500.json'), 500);
+    }
+  };
+}
+
+function solvedEnv(): Env {
+  const e = env();
+  writeFileSync(join(e.DATA_DIR, 'cf.json'), JSON.stringify({ cookie: 'cf_clearance=ok', userAgent: UA }));
+  return e;
+}
+
+async function streams(s: Awaited<ReturnType<typeof start>>, id: string, type = 'movie') {
+  const res = await fetch(`${await configUrl(s.base)}/stream/${type}/${id}.json`);
+  assert.equal(res.status, 200);
+  return (await res.json()).streams as { name: string; description: string; url: string; behaviorHints: Record<string, unknown> }[];
+}
+
+test('movie with PL title different from original: playable MediaFlow streams with labels', async () => {
+  const s = await start(web(), { env: solvedEnv() });
+  const list = await streams(s, 'tt1375666');
+  // Incepcja: voe x2 (one row duplicated), doodstream x2, lulustream, vidmoly; vidoza is dead (404)
+  assert.equal(list.length, 6);
+  const voe = list.find((x) => x.description.includes('voe.sx'))!;
+  assert.match(voe.name, /PL Streams/);
+  assert.match(voe.name, /720p/);
+  assert.match(voe.description, /Lektor/);
+  assert.match(voe.description, /720p/);
+  assert.match(voe.description, /zaluknij/);
+  const u = new URL(voe.url);
+  assert.equal(u.origin + u.pathname, 'https://mf.example/proxy/hls/manifest.m3u8');
+  assert.equal(u.searchParams.get('api_password'), 'mf-pass');
+  assert.match(u.searchParams.get('d')!, /^https:\/\/ugc-cdn-caching/);
+  assert.equal(u.searchParams.get('h_referer'), 'https://loritrainingstate.com/e/dszdvbrerfbk');
+  assert.ok(u.searchParams.get('h_user-agent'));
+  const dood = new URL(list.find((x) => x.description.includes('doodstream'))!.url);
+  assert.equal(dood.pathname, '/proxy/stream');
+  assert.ok(voe.behaviorHints.bingeGroup);
+});
+
+test('hostings without a MediaFlow extractor are skipped and logged, never sent to MediaFlow', async () => {
+  const s = await start(web(), { env: solvedEnv() });
+  const list = await streams(s, 'tt1375666');
+  assert.ok(!list.some((x) => /savefiles|veev/.test(x.description)));
+  const hosts = s.calls.filter((c) => c.pathname === '/extractor/video').map((c) => c.searchParams.get('d'));
+  assert.ok(!hosts.some((d) => /savefiles|veev/.test(d!)));
+  assert.ok(s.logs.some((l) => JSON.stringify(l).includes('savefiles.com')));
+});
+
+test('Polish production (PL title = original) uses version "Polski"', async () => {
+  const s = await start(web(), { env: solvedEnv() });
+  const list = await streams(s, 'tt0127626');
+  assert.ok(list.length > 0);
+  assert.ok(list.every((x) => /\bPL\b/.test(x.description)));
+  assert.ok(s.calls.some((c) => c.pathname === '/film/kiler-1997'));
+});
+
+test('same title from different years picks the right movie', async () => {
+  for (const [id, page] of [['tt1160419', '/film/diuna-dune-2021'], ['tt0087182', '/film/diuna-1984']]) {
+    const s = await start(web(), { env: solvedEnv() });
+    assert.ok((await streams(s, id)).length > 0);
+    const pages = s.calls.filter((c) => c.pathname.startsWith('/film/')).map((c) => c.pathname);
+    assert.deepEqual(pages, [page]);
+  }
+});
+
+test('title missing on zaluknij: tries PL then original title, empty list, logged', async () => {
+  // TMDB answer rewritten to Miś / Mis: the Miś search gives 170 unrelated tiles, Mis gives nothing
+  const s2 = await start(web((u) => (u.hostname === 'api.themoviedb.org' ? json(fx('tmdb/find-tt1375666.json').replace(/"Incepcja"/g, '"Miś"').replace(/"Inception"/g, '"Mis"')) : undefined)), { env: solvedEnv() });
+  assert.deepEqual(await streams(s2, 'tt0082755'), []);
+  const phrases = s2.calls.filter((c) => c.pathname === '/wyszukiwarka').map((c) => c.searchParams.get('phrase'));
+  assert.deepEqual(phrases, ['Miś', 'Mis']);
+  assert.ok(s2.logs.length > 0);
+});
+
+test('unknown IMDb id at TMDB gives an empty list', async () => {
+  const s = await start(web(), { env: solvedEnv() });
+  assert.deepEqual(await streams(s, 'tt0000000'), []);
+});
+
+test('MediaFlow timeout or error on one link does not block the others', async () => {
+  const hang: Route = (u, init) =>
+    u.searchParams.get('host') === 'Vidmoly'
+      ? new Promise((_, reject) => init.signal!.addEventListener('abort', () => reject(init.signal!.reason)))
+      : u.searchParams.get('host') === 'Doodstream' ? json(fx('mediaflow/extractor-savefiles-500.json'), 500) : undefined;
+  const s = await start(web(hang), { env: solvedEnv(), extractTimeoutMs: 50 });
+  const list = await streams(s, 'tt1375666');
+  assert.deepEqual(list.map((x) => x.description.split(' · ').at(-1)).sort(), ['lulustream.com', 'voe.sx', 'voe.sx']);
+});
+
+test('changed zaluknij HTML gives an empty list, not 500', async () => {
+  const s = await start(web((u) => (u.hostname === 'zaluknij.cc' ? html('<html>redesigned</html>') : undefined)), { env: solvedEnv() });
+  assert.deepEqual(await streams(s, 'tt1375666'), []);
+});
+
+test('disabled source returns no streams and fetches nothing', async () => {
+  const s = await start(web(), { env: solvedEnv() });
+  const res = await fetch(`${await configUrl(s.base, ['none'])}/stream/movie/tt1375666.json`);
+  assert.deepEqual(await res.json(), { streams: [] });
+  assert.equal(s.calls.length, 0);
+});
+
+test('Cloudflare challenge: empty list now, one background Byparr solve, persisted, then streams', async () => {
+  let solves = 0;
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  const byparr: Route = async (u, init) => {
+    if (u.origin !== 'http://byparr:8191') return;
+    solves++;
+    assert.equal(JSON.parse(String(init.body)).cmd, 'request.get');
+    await gate;
+    return json(JSON.stringify({ status: 'ok', solution: { userAgent: UA, cookies: [{ name: 'other', value: 'x' }, { name: 'cf_clearance', value: 'ok' }] } }));
+  };
+  const e = env();
+  const s = await start(web(byparr), { env: e });
+  assert.deepEqual(await streams(s, 'tt1375666'), []);
+  assert.deepEqual(await streams(s, 'tt0127626'), []);
+  assert.equal(solves, 1, 'single-flight');
+  assert.ok(s.logs.some((l) => /challenge/i.test(JSON.stringify(l))));
+  release();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal((await streams(s, 'tt1375666')).length, 6);
+  // a restarted app reuses the persisted cookie without solving again
+  const restarted = await start(web(byparr), { env: e });
+  assert.equal((await streams(restarted, 'tt1375666')).length, 6);
+  assert.equal(solves, 1);
 });

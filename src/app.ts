@@ -1,5 +1,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { decryptConfig, encryptConfig, SOURCES } from './config.ts';
+import { cloudflareClient } from './cloudflare.ts';
+import { findTitle } from './tmdb.ts';
+import { zaluknijMovieLinks, type Link } from './zaluknij.ts';
+import { extract, extractorFor } from './mediaflow.ts';
 
 export type Env = {
   SECRET_KEY: string;
@@ -26,10 +30,57 @@ const MANIFEST = {
   behaviorHints: { configurable: true },
 };
 
+const VERSIONS: Record<string, string> = { Lektor: 'Lektor PL', Polski: 'PL', Dubbing: 'Dubbing PL', Napisy: 'Napisy PL' };
+const QUALITIES: Record<string, string> = { wysoka: '720p', 'średnia': '720p', niska: 'CAM' };
+
+function toStream(l: Link, url: string) {
+  const version = VERSIONS[l.version] ?? l.version;
+  const quality = QUALITIES[l.quality.toLowerCase()] ?? 'SD';
+  return {
+    name: `PL Streams\n${quality}`,
+    description: [version, quality, l.service, l.hosting].join(' · '),
+    url,
+    behaviorHints: { bingeGroup: `plstreams-${l.service}-${version}-${l.hosting}` },
+  };
+}
+
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
 export function createApp(deps: Deps) {
-  const { env } = deps;
+  const { env, log } = deps;
+  const zget = cloudflareClient({ fetch: deps.fetch, byparrUrl: env.BYPARR_URL, dataDir: env.DATA_DIR, log, siteUrl: 'https://zaluknij.cc/' });
+  const mf = {
+    fetch: deps.fetch,
+    url: env.MEDIAFLOW_URL,
+    publicUrl: env.MEDIAFLOW_PUBLIC_URL || env.MEDIAFLOW_URL,
+    password: env.MEDIAFLOW_PASSWORD,
+    timeoutMs: deps.extractTimeoutMs ?? 3000,
+  };
+
+  async function movieStreams(imdb: string) {
+    const title = await findTitle(deps.fetch, env.TMDB_API_KEY, imdb);
+    if (!title) return log({ msg: 'tmdb: unknown id', imdb }), [];
+    const { page, links } = await zaluknijMovieLinks(zget, title);
+    if (!page) return log({ msg: 'zaluknij: no match', imdb, title: title.title, original: title.original, year: title.year }), [];
+    if (!links.length) log({ msg: 'zaluknij: no links on page (HTML changed?)', imdb, page });
+    const unique = [...new Map(links.map((l) => [l.embedUrl, l])).values()];
+    const skipped = unique.filter((l) => !extractorFor(l)).map((l) => l.hosting);
+    if (skipped.length) log({ msg: 'no extractor, skipped', imdb, hostings: skipped });
+    const results = await Promise.allSettled(unique.filter(extractorFor).map(async (l) => toStream(l, await extract(mf, l))));
+    for (const r of results) if (r.status === 'rejected') log({ msg: 'extract failed', imdb, error: String(r.reason) });
+    return results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
+  }
+
+  async function streams(type: string, id: string, sources: string[]) {
+    // shortcut: series (tt…:S:E) come in PLS-4
+    if (type !== 'movie' || !sources.includes('zaluknij') || !/^tt\d+$/.test(id)) return [];
+    try {
+      return await movieStreams(id);
+    } catch (e) {
+      log({ msg: 'stream lookup failed', id, error: String(e) });
+      return [];
+    }
+  }
 
   function configurePage(req: IncomingMessage, url: URL) {
     const chosen = url.searchParams.getAll('sources');
@@ -57,7 +108,7 @@ ${manifest ? `<p>URL manifestu:</p><p><code>${esc(manifest)}</code></p><p><a hre
     const cfg = decryptConfig(m[1], env.SECRET_KEY);
     if (!cfg) return send(400, { error: 'Invalid or corrupted config in the URL. Generate a new one at /configure.' });
     if (m[2] === 'manifest.json') return send(200, MANIFEST);
-    return send(200, { streams: [] });
+    return send(200, { streams: await streams(m[3], decodeURIComponent(m[4]), cfg.sources) });
   }
 
   return (req: IncomingMessage, res: ServerResponse) => {
