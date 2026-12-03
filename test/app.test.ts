@@ -94,7 +94,12 @@ const challenge = () => html(fx('zaluknij/cf-challenge.html'), 403, { 'cf-mitiga
 
 const SEARCH: Record<string, string> = {
   Incepcja: 'search-incepcja', Inception: 'search-empty', Kiler: 'search-kiler', Diuna: 'search-diuna', Dune: 'search-empty',
-  'Miś': 'search-mis', Mis: 'search-empty',
+  'Miś': 'search-mis', Mis: 'search-empty', 'Wiedźmin': 'search-wiedzmin', 'The Witcher': 'search-empty',
+};
+const SERIES_PAGES: Record<string, string> = {
+  '/serial-online/1029/wiedzmin-the-witcher': 'series-wiedzmin-the-witcher',
+  '/serial-online/1028/wiedzmin': 'series-wiedzmin',
+  '/serial-online/wiedzmin-the-witcher/16029/odcinek-1': 'episode-wiedzmin-the-witcher-s01e01',
 };
 const EXTRACT: Record<string, string> = {
   Voe: 'extractor-voe-200', Doodstream: 'extractor-doodstream-200', FileLions: 'extractor-lulustream-200',
@@ -115,6 +120,7 @@ function web(overrides: Route = () => undefined): Route {
     if (url.hostname === 'zaluknij.cc') {
       if (!h.get('cookie')?.includes('cf_clearance=ok') || h.get('user-agent') !== UA) return challenge();
       if (url.pathname === '/wyszukiwarka') return html(fx(`zaluknij/${SEARCH[url.searchParams.get('phrase')!] ?? 'search-empty'}.html`));
+      if (SERIES_PAGES[url.pathname]) return html(fx(`zaluknij/${SERIES_PAGES[url.pathname]}.html`));
       const page = url.pathname.match(/^\/film\/(.+)$/)?.[1];
       try { return html(fx(`zaluknij/movie-${page}.html`)); } catch { return html('not found', 404); }
     }
@@ -275,4 +281,77 @@ test('configure page uses the first x-forwarded-proto value', async () => {
   const { base } = await start();
   const page = await (await fetch(`${base}/configure?sources=zaluknij`, { headers: { 'x-forwarded-proto': 'https, http' } })).text();
   assert.match(page, /https:\/\/127\.0\.0\.1:\d+\/[^/]+\/manifest\.json/);
+});
+
+// ---- series, cache, logs, lazy mode ----
+
+test('series episode: TMDB → series page (nearest year) → episode page → streams', async () => {
+  const s = await start(web(), { env: solvedEnv() });
+  const list = await streams(s, 'tt5180504:1:1', 'series');
+  // episode: voe, doodstream, lulustream, vidmoly x2 each; vidoza dead, savefiles has no extractor
+  assert.equal(list.length, 8);
+  const pages = s.calls.filter((c) => c.pathname.startsWith('/serial-online/')).map((c) => c.pathname);
+  assert.ok(pages.includes('/serial-online/wiedzmin-the-witcher/16029/odcinek-1'));
+  assert.equal(pages.filter((p) => p === '/serial-online/1029/wiedzmin-the-witcher').length, 1, 'series page fetched once');
+});
+
+test('missing season or episode, or a bad series id, gives an empty list', async () => {
+  const s = await start(web(), { env: solvedEnv() });
+  assert.deepEqual(await streams(s, 'tt5180504:9:9', 'series'), []);
+  assert.deepEqual(await streams(s, 'tt5180504:1:99', 'series'), []);
+  assert.deepEqual(await streams(s, 'tt5180504', 'series'), []);
+  assert.deepEqual(await streams(s, 'tt1375666:1:1', 'series'), [], 'a movie id asked as series');
+});
+
+test('second request for the same title makes no TMDB or zaluknij request', async () => {
+  const s = await start(web(), { env: solvedEnv() });
+  assert.equal((await streams(s, 'tt1375666')).length, 6);
+  assert.equal((await streams(s, 'tt5180504:1:1', 'series')).length, 8);
+  const before = s.calls.length;
+  assert.equal((await streams(s, 'tt1375666')).length, 6);
+  assert.equal((await streams(s, 'tt5180504:1:1', 'series')).length, 8);
+  const again = s.calls.slice(before);
+  assert.ok(!again.some((c) => c.hostname === 'api.themoviedb.org' || c.hostname === 'zaluknij.cc'));
+  assert.ok(!again.some((c) => c.pathname === '/extractor/video'), 'extraction results cached too');
+  // another episode of a cached series: no TMDB, no search
+  await streams(s, 'tt5180504:9:9', 'series');
+  assert.ok(!s.calls.slice(before).some((c) => c.hostname === 'api.themoviedb.org' || c.pathname === '/wyszukiwarka'));
+});
+
+test('empty results are cached too', async () => {
+  const s = await start(web(), { env: solvedEnv() });
+  await streams(s, 'tt0000000');
+  const before = s.calls.length;
+  await streams(s, 'tt0000000');
+  assert.equal(s.calls.length, before);
+});
+
+test('each /stream request logs stage timings', async () => {
+  const s = await start(web(), { env: solvedEnv() });
+  await streams(s, 'tt1375666');
+  const t = s.logs.find((l) => (l as { msg?: string }).msg === 'stream') as { ms: Record<string, number>; id: string; streams: number };
+  assert.equal(t.id, 'tt1375666');
+  assert.equal(t.streams, 6);
+  for (const k of ['tmdb', 'search', 'links', 'extract']) assert.equal(typeof t.ms[k], 'number', k);
+});
+
+test('hostings without an extractor are logged with an occurrence counter', async () => {
+  const s = await start(web(), { env: solvedEnv() });
+  await streams(s, 'tt1375666');
+  await streams(s, 'tt5180504:1:1', 'series');
+  const last = s.logs.filter((l) => (l as { msg?: string }).msg === 'no extractor, skipped').at(-1) as { counts: Record<string, number> };
+  assert.equal(last.counts['savefiles.com'], 3); // 1 on the movie page + 2 on the episode page
+});
+
+test('lazy mode: MediaFlow redirect URLs, no extraction inside /stream', async () => {
+  const s = await start(web(), { env: { ...solvedEnv(), EXTRACT_MODE: 'lazy' } });
+  const list = await streams(s, 'tt1375666');
+  assert.equal(list.length, 7, 'every link with an extractor, unchecked (voe x2, dood x2, lulu, vidmoly, vidoza)');
+  assert.ok(!s.calls.some((c) => c.pathname === '/extractor/video'));
+  const u = new URL(list.find((x) => x.description.includes('lulustream'))!.url);
+  assert.equal(u.origin + u.pathname, 'https://mf.example/extractor/video');
+  assert.equal(u.searchParams.get('host'), 'FileLions');
+  assert.equal(u.searchParams.get('d'), 'https://lulustream.com/e/npf6egmogmms');
+  assert.equal(u.searchParams.get('redirect_stream'), 'true');
+  assert.equal(u.searchParams.get('api_password'), 'mf-pass');
 });

@@ -29,3 +29,8 @@ export async function extract(o: Opts, l: Link): Promise<string> {
   for (const [k, v] of Object.entries(j.request_headers ?? {})) out.searchParams.set(`h_${k}`, String(v));
   return out.href;
 }
+
+/** Lazy mode: the player hits MediaFlow, which extracts on play and redirects to the stream. */
+export function lazyUrl(o: Opts, l: Link): string {
+  return `${o.publicUrl}/extractor/video?${new URLSearchParams({ host: extractorFor(l), d: l.embedUrl, redirect_stream: 'true', api_password: o.password })}`;
+}
