@@ -1,0 +1,31 @@
+import type { Link } from './zaluknij.ts';
+
+/** Embed hostname → MediaFlow extractor (from the PLS-2 spike). Hostings not listed have no working extractor. */
+const EXTRACTORS: Record<string, string> = {
+  'voe.sx': 'Voe',
+  'doodstream.com': 'Doodstream',
+  'lulustream.com': 'FileLions', // the LuluStream extractor fails on lplaygo.com pages
+  'vidmoly.net': 'Vidmoly',
+  'vidmoly.me': 'Vidmoly',
+  'vidoza.net': 'Vidoza',
+  'streamtape.com': 'Streamtape',
+};
+export const extractorFor = (l: Link) => EXTRACTORS[l.hosting];
+
+type Opts = { fetch: typeof fetch; url: string; publicUrl: string; password: string; timeoutMs: number };
+
+/**
+ * Resolves an embed to a playable MediaFlow proxy URL. The password goes to MediaFlow in a header (it logs
+ * query strings); the player URL must carry it as `api_password`, as MediaFlow requires.
+ */
+export async function extract(o: Opts, l: Link): Promise<string> {
+  const q = new URLSearchParams({ host: extractorFor(l), d: l.embedUrl, redirect_stream: 'false' });
+  const res = await o.fetch(`${o.url}/extractor/video?${q}`, { headers: { api_password: o.password }, signal: AbortSignal.timeout(o.timeoutMs) });
+  if (!res.ok) throw new Error(`MediaFlow ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  const j = await res.json();
+  const out = new URL(new URL(j.mediaflow_proxy_url).pathname, o.publicUrl);
+  out.searchParams.set('api_password', o.password);
+  out.searchParams.set('d', j.destination_url);
+  for (const [k, v] of Object.entries(j.request_headers ?? {})) out.searchParams.set(`h_${k}`, String(v));
+  return out.href;
+}

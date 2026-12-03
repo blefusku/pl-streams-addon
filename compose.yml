@@ -1,0 +1,22 @@
+# Local dev stack. Secrets come from .env (see .env.example).
+services:
+  addon:
+    build: .
+    ports: ["7000:7000"]
+    env_file: .env
+    environment:
+      MEDIAFLOW_URL: http://mediaflow:8888
+      MEDIAFLOW_PUBLIC_URL: ${MEDIAFLOW_PUBLIC_URL:-http://localhost:8888}
+      BYPARR_URL: http://byparr:8191
+    volumes: ["addon-data:/data"]
+  mediaflow:
+    # light is the owner's choice; the full image (mhdzumair/mediaflow-proxy:latest) has the same API
+    image: ${MEDIAFLOW_IMAGE:-ghcr.io/mhdzumair/mediaflow-proxy-light:latest}
+    ports: ["8888:8888"]
+    environment:
+      API_PASSWORD: ${MEDIAFLOW_PASSWORD} # full image
+      APP__AUTH__API_PASSWORD: ${MEDIAFLOW_PASSWORD} # light image
+  byparr:
+    image: ghcr.io/thephaseless/byparr:latest
+volumes:
+  addon-data:
