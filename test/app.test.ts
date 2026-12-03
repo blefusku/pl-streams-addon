@@ -168,7 +168,7 @@ test('movie with PL title different from original: playable MediaFlow streams wi
   assert.match(voe.description, /720p/);
   assert.match(voe.description, /zaluknij\.cc · voe\.sx/);
   // torrent-like filename so AIOStreams parses title, year, resolution, language and PL regex
-  assert.equal(voe.behaviorHints.filename, 'Inception.aka.Incepcja.2010.720p.WEB-DL.PL.LEKTOR-zaluknij.mp4');
+  assert.equal(voe.behaviorHints.filename, 'Inception.2010.720p.WEB-DL.PL.LEKTOR-zaluknij.mp4');
   assert.equal(voe.behaviorHints.indexer, 'zaluknij.cc · voe.sx');
   // AIOStreams marks URLs ending in .m3u8 as live, so players get an addon redirect instead
   assert.match(voe.url, new RegExp(`^${s.base}/play/[\\w-]+$`));
@@ -204,7 +204,7 @@ test('Polish production (PL title = original) uses version "Polski"', async () =
 test('filename: Napisy has no PL audio token; one title when original equals PL title or folds to nothing', async () => {
   const napisy = (u: URL) => (u.pathname === '/film/incepcja-2010' ? html(fx('zaluknij/movie-incepcja-2010.html').replace(/<td>Lektor<\/td>/g, '<td>Napisy</td>')) : undefined);
   const s = await start(web(napisy), { env: solvedEnv() });
-  assert.equal((await streams(s, 'tt1375666'))[0].behaviorHints.filename, 'Inception.aka.Incepcja.2010.720p.WEB-DL.WERSJA.NAPISY-zaluknij.mp4');
+  assert.equal((await streams(s, 'tt1375666'))[0].behaviorHints.filename, 'Inception.2010.720p.WEB-DL.WERSJA.NAPISY-zaluknij.mp4');
   const s2 = await start(web(), { env: solvedEnv() });
   assert.match(String((await streams(s2, 'tt0127626'))[0].behaviorHints.filename), /^Kiler\.1997\./);
   const kanji = (u: URL) => (u.hostname === 'api.themoviedb.org' ? json(fx('tmdb/find-tt1375666.json').replace(/"Inception"/g, '"インセプション"')) : undefined);
@@ -326,7 +326,7 @@ test('series episode: TMDB → series page (nearest year) → episode page → s
   // episode: voe, doodstream, vidmoly x2 each; vidoza dead, savefiles has no extractor, lulustream skipped
   assert.equal(list.length, 6);
   const voe = list.find((x) => x.description.includes('voe.sx'))!;
-  assert.match(String(voe.behaviorHints.filename), /^The\.Witcher\.aka\.Wiedzmin\.S01E01\.720p\.WEB-DL\.PL\.(DUBBING|LEKTOR)-zaluknij\.mp4$/);
+  assert.match(String(voe.behaviorHints.filename), /^The\.Witcher\.S01E01\.720p\.WEB-DL\.PL\.(DUBBING|LEKTOR)-zaluknij\.mp4$/);
   const tokens = new Set(list.map((x) => String(x.behaviorHints.filename).match(/\.PL\.(\w+)-/)?.[1]));
   assert.deepEqual([...tokens].sort(), ['DUBBING', 'LEKTOR']);
   const pages = s.calls.filter((c) => c.pathname.startsWith('/serial-online/')).map((c) => c.pathname);

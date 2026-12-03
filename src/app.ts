@@ -43,11 +43,10 @@ const SITES: Record<string, string> = { zaluknij: 'zaluknij.cc' };
 const dots = (s: string) => s.replace(/ł/g, 'l').replace(/Ł/g, 'L').normalize('NFD').replace(/\p{M}/gu, '').replace(/[^A-Za-z0-9]+/g, '.').replace(/^\.|\.$/g, '');
 const pad = (n: string) => n.padStart(2, '0');
 
-/** Torrent-like name for AIOStreams' parser: original title first (its title matching splits on "aka"), PL title after. */
+/** Torrent-like name for AIOStreams' parser: original title (PL title when the original folds to nothing). */
 function releaseName(t: Title, service: string, version: string, quality: string, id: string) {
   const [, season, episode] = id.split(':');
-  const [pl, original] = [dots(t.title), dots(t.original)];
-  const title = !original || original === pl ? pl : `${original}.aka.${pl}`;
+  const title = dots(t.original) || dots(t.title);
   const when = season ? `S${pad(season)}E${pad(episode)}` : t.year || '';
   const source = quality === 'CAM' ? 'CAM' : `${quality}.WEB-DL`;
   return [title, when, source, RELEASE[version] ?? 'PL'].filter(Boolean).join('.') + `-${service}.mp4`;
