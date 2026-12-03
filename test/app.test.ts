@@ -453,3 +453,8 @@ test('a /proxy/stream link whose first byte does not come is dropped', async () 
   const probe = s.calls.find((c) => c.pathname === '/proxy/stream')!;
   assert.equal(probe.origin, 'http://mediaflow:8888', 'probe goes to the internal MediaFlow URL');
 });
+
+test('a /proxy/stream link whose probe answers 403 is dropped', async () => {
+  const s = await start(web((u) => (u.pathname === '/proxy/stream' ? new Response('', { status: 403 }) : undefined)), { env: solvedEnv() });
+  assert.ok(!(await streams(s, 'tt1375666')).some((x) => x.description.includes('doodstream')));
+});
