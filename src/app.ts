@@ -105,7 +105,8 @@ export function createApp(deps: Deps) {
       return found;
     });
     if (!page) return [];
-    const fresh = page.html; // series page HTML when the search fetched it
+    const fresh = page.html; // series page HTML when the search just fetched it; used once,
+    delete page.html; // then dropped so the 30-day cache keeps the URL only
     const linksUrl =
       type === 'movie'
         ? page.url
