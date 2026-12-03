@@ -12,6 +12,9 @@ const EXTRACTORS: Record<string, string> = {
 };
 export const extractorFor = (l: Link) => EXTRACTORS[l.hosting];
 
+/** mediaflow-proxy-light names the endpoint instead of returning `mediaflow_proxy_url`. */
+const ENDPOINTS: Record<string, string> = { hls_manifest_proxy: '/proxy/hls/manifest.m3u8', proxy_stream_endpoint: '/proxy/stream' };
+
 type Opts = { fetch: typeof fetch; url: string; publicUrl: string; password: string; timeoutMs: number };
 
 /**
@@ -23,7 +26,7 @@ export async function extract(o: Opts, l: Link, signal?: AbortSignal): Promise<s
   const res = await o.fetch(`${o.url}/extractor/video?${q}`, { headers: { api_password: o.password }, signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(o.timeoutMs)]) : AbortSignal.timeout(o.timeoutMs) });
   if (!res.ok) throw new Error(`MediaFlow ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const j = await res.json();
-  const out = new URL(new URL(j.mediaflow_proxy_url).pathname, o.publicUrl);
+  const out = new URL(j.mediaflow_proxy_url ? new URL(j.mediaflow_proxy_url).pathname : ENDPOINTS[j.mediaflow_endpoint], o.publicUrl);
   out.searchParams.set('api_password', o.password);
   out.searchParams.set('d', j.destination_url);
   for (const [k, v] of Object.entries(j.request_headers ?? {})) out.searchParams.set(`h_${k}`, String(v));

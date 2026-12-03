@@ -102,7 +102,7 @@ const SERIES_PAGES: Record<string, string> = {
   '/serial-online/wiedzmin-the-witcher/16029/odcinek-1': 'episode-wiedzmin-the-witcher-s01e01',
 };
 const EXTRACT: Record<string, string> = {
-  Voe: 'extractor-voe-200', Doodstream: 'extractor-doodstream-200', FileLions: 'extractor-lulustream-200',
+  Voe: 'extractor-voe-200', Doodstream: 'extractor-doodstream-light-200', FileLions: 'extractor-lulustream-200',
   Vidmoly: 'extractor-vidmoly-200', Vidoza: 'extractor-vidoza-404', Streamtape: 'extractor-vidoza-404',
 };
 

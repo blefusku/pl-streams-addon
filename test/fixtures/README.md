@@ -47,6 +47,7 @@ in hoster URLs → `0`. TMDB request URLs below omit `api_key`.
 |---|---|---|
 | `extractor-voe-200.json` | `Voe` / `https://voe.sx/e/dszdvbrerfbk` | success, HLS: `mediaflow_proxy_url` = `/proxy/hls/manifest.m3u8` |
 | `extractor-doodstream-200.json` | `Doodstream` / `https://doodstream.com/e/g5qorhawnrba` | success, MP4: `mediaflow_proxy_url` = `/proxy/stream` |
+| `extractor-doodstream-light-200.json` | same, mediaflow-proxy-light (used by tests) | success, MP4: no `mediaflow_proxy_url`, `mediaflow_endpoint` = `proxy_stream_endpoint` |
 | `extractor-lulustream-200.json` | `FileLions` / `https://lulustream.com/e/npf6egmogmms` | success via the FileLions extractor (the LuluStream one fails) |
 | `extractor-vidmoly-200.json` | `Vidmoly` / `https://vidmoly.net/embed-k2lld1h5ulli.html` | success, HLS, many `request_headers` incl. a cookie |
 | `extractor-vidoza-404.json` | `Vidoza` / `https://vidoza.net/embed-tuwtbw8bj217.html` | HTTP 404, dead link: `{"detail":"HTTP error 404 while requesting …"}` |
