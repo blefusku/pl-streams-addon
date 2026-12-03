@@ -37,31 +37,35 @@ const MANIFEST = {
 const VERSIONS: Record<string, string> = { Lektor: 'Lektor PL', Polski: 'PL', Dubbing: 'Dubbing PL', Napisy: 'Napisy PL' };
 const QUALITIES: Record<string, string> = { wysoka: '720p', 'średnia': '720p', niska: 'CAM' };
 
-const RELEASE: Record<string, string> = { 'Lektor PL': 'PL.LEKTOR', PL: 'PL', 'Dubbing PL': 'PL.DUBBING', 'Napisy PL': 'PL.NAPISY' };
+// Napisy: no PL token (AIOStreams would read Polish audio); WERSJA keeps the owner's PL regex (pol2) matching
+const RELEASE: Record<string, string> = { 'Lektor PL': 'PL.LEKTOR', PL: 'PL', 'Dubbing PL': 'PL.DUBBING', 'Napisy PL': 'WERSJA.NAPISY' };
+const SITES: Record<string, string> = { zaluknij: 'zaluknij.cc' };
 const dots = (s: string) => s.replace(/ł/g, 'l').replace(/Ł/g, 'L').normalize('NFD').replace(/\p{M}/gu, '').replace(/[^A-Za-z0-9]+/g, '.').replace(/^\.|\.$/g, '');
 const pad = (n: string) => n.padStart(2, '0');
 
 /** Torrent-like name for AIOStreams' parser: original title first (its title matching splits on "aka"), PL title after. */
-function releaseName(t: Title, l: Link, version: string, quality: string, id: string) {
+function releaseName(t: Title, service: string, version: string, quality: string, id: string) {
   const [, season, episode] = id.split(':');
-  const title = t.original === t.title ? dots(t.title) : `${dots(t.original)}.aka.${dots(t.title)}`;
+  const [pl, original] = [dots(t.title), dots(t.original)];
+  const title = !original || original === pl ? pl : `${original}.aka.${pl}`;
   const when = season ? `S${pad(season)}E${pad(episode)}` : t.year || '';
   const source = quality === 'CAM' ? 'CAM' : `${quality}.WEB-DL`;
-  return [title, when, source, RELEASE[version] ?? 'PL'].filter(Boolean).join('.') + `-${l.service}.mp4`;
+  return [title, when, source, RELEASE[version] ?? 'PL'].filter(Boolean).join('.') + `-${service}.mp4`;
 }
 
 function toStream(t: Title, id: string, l: Link, url: string) {
   const version = VERSIONS[l.version] ?? l.version;
   const quality = QUALITIES[l.quality.toLowerCase()] ?? 'SD';
+  const source = `${SITES[l.service] ?? l.service} · ${l.hosting}`;
   return {
     name: `PL Streams\n${quality}`,
-    description: [version, quality, l.service, l.hosting].join(' · '),
+    description: [version, quality, source].join(' · '),
     url,
     // no notWebReady: MediaFlow URLs are HTTPS with CORS
     behaviorHints: {
       bingeGroup: `plstreams-${l.service}-${version}-${l.hosting}`,
-      filename: releaseName(t, l, version, quality, id),
-      indexer: l.hosting,
+      filename: releaseName(t, l.service, version, quality, id),
+      indexer: source,
     },
   };
 }
