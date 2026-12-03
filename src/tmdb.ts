@@ -2,9 +2,9 @@
 export type Title = { type: 'movie' | 'series'; title: string; original: string; year: number };
 
 /** IMDb id → PL title, original title and year (TMDB v3 find, pl-PL). Null when TMDB does not know it. */
-export async function findTitle(fetch: typeof globalThis.fetch, apiKey: string, imdb: string): Promise<Title | null> {
+export async function findTitle(fetch: typeof globalThis.fetch, apiKey: string, imdb: string, signal?: AbortSignal): Promise<Title | null> {
   const url = `https://api.themoviedb.org/3/find/${encodeURIComponent(imdb)}?external_source=imdb_id&language=pl-PL&api_key=${apiKey}`;
-  const res = await fetch(url, { signal: AbortSignal.timeout(3000) });
+  const res = await fetch(url, { signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(3000)]) : AbortSignal.timeout(3000) });
   if (!res.ok) throw new Error(`TMDB find ${imdb}: HTTP ${res.status}`);
   const j = await res.json();
   const m = j.movie_results?.[0];
