@@ -4,7 +4,8 @@ import type { Link } from './zaluknij.ts';
 const EXTRACTORS: Record<string, string> = {
   'voe.sx': 'Voe',
   'doodstream.com': 'Doodstream',
-  'lulustream.com': 'FileLions', // the LuluStream extractor fails on lplaygo.com pages
+  // lulustream.com: skipped until PLS-6. FileLions extracts, but the CDN answers 403 to MediaFlow light
+  // (with any Referer) while plain curl with the same UA gets 200.
   'vidmoly.net': 'Vidmoly',
   'vidmoly.me': 'Vidmoly',
   'vidoza.net': 'Vidoza',
@@ -23,16 +24,24 @@ type Opts = { fetch: typeof fetch; url: string; publicUrl: string; password: str
  */
 export async function extract(o: Opts, l: Link, signal?: AbortSignal): Promise<string> {
   const q = new URLSearchParams({ host: extractorFor(l), d: l.embedUrl, redirect_stream: 'false', api_password: o.password });
-  const res = await o.fetch(`${o.url}/extractor/video?${q}`, { signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(o.timeoutMs)]) : AbortSignal.timeout(o.timeoutMs) });
+  // one per-link budget for extraction and the liveness probe
+  const budget = signal ? AbortSignal.any([signal, AbortSignal.timeout(o.timeoutMs)]) : AbortSignal.timeout(o.timeoutMs);
+  const res = await o.fetch(`${o.url}/extractor/video?${q}`, { signal: budget });
   if (!res.ok) throw new Error(`MediaFlow ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const j = await res.json();
   const path = j.mediaflow_proxy_url ? new URL(j.mediaflow_proxy_url).pathname : ENDPOINTS[j.mediaflow_endpoint];
   if (!path) throw new Error(`MediaFlow: unknown endpoint ${j.mediaflow_endpoint}`);
-  const out = new URL(path, o.publicUrl);
+  const out = new URL(path, o.url);
   out.searchParams.set('api_password', o.password);
   out.searchParams.set('d', j.destination_url);
   for (const [k, v] of Object.entries(j.request_headers ?? {})) out.searchParams.set(`h_${k}`, String(v));
-  return out.href;
+  if (path === '/proxy/stream') {
+    // some doodstream links hang or hit Turnstile: drop them unless the first byte comes in time
+    const probe = await o.fetch(out, { headers: { range: 'bytes=0-0' }, signal: budget });
+    await probe.body?.cancel();
+    if (!probe.ok) throw new Error(`MediaFlow probe ${probe.status}`);
+  }
+  return new URL(out.pathname + out.search, o.publicUrl).href;
 }
 
 /** Lazy mode: the player hits MediaFlow, which extracts on play and redirects to the stream. */

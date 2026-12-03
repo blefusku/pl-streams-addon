@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { decryptConfig, encryptConfig, SOURCES } from './config.ts';
+import { decrypt, decryptConfig, encrypt, encryptConfig, SOURCES } from './config.ts';
 import { cloudflareClient } from './cloudflare.ts';
 import { findTitle } from './tmdb.ts';
 import { episodeUrl, findPage, parseLinks, type Link } from './zaluknij.ts';
@@ -16,6 +16,8 @@ export type Env = {
   DATA_DIR: string;
   /** `lazy`: stream URLs point at MediaFlow `/extractor/video?redirect_stream=true`, no extraction in `/stream`. */
   EXTRACT_MODE?: string;
+  /** Base URL players use to reach this addon (for `/play/` redirects); defaults to the request's own host. */
+  ADDON_PUBLIC_URL?: string;
 };
 export type Log = (entry: Record<string, unknown>) => void;
 export type Deps = { env: Env; fetch: typeof fetch; log: Log; extractTimeoutMs?: number; /** whole /stream request; AIOStreams gives up at 7 s */ budgetMs?: number };
@@ -84,7 +86,9 @@ export function createApp(deps: Deps) {
   const noExtractor = new Map<string, number>();
   const orEmpty = (long: number) => (v: unknown) => (v && (!Array.isArray(v) || v.length) ? long : TTL.empty);
 
-  async function titleStreams(id: string, type: string, ms: Record<string, number>, signal: AbortSignal) {
+  async function titleStreams(id: string, type: string, ms: Record<string, number>, signal: AbortSignal, base: string) {
+    // AIOStreams marks URLs ending in .m3u8 as live (no seeking): hand out an addon redirect, MediaFlow URL encrypted
+    const play = (l: Link, url: string) => toStream(l, `${base}/play/${encrypt(url, env.SECRET_KEY)}`);
     const get = (url: string) => zget(url, signal);
     const time = async <T>(stage: string, fn: () => Promise<T>) => {
       const t0 = Date.now();
@@ -126,7 +130,7 @@ export function createApp(deps: Deps) {
     for (const h of skipped) noExtractor.set(h, (noExtractor.get(h) ?? 0) + 1);
     if (skipped.length) log({ msg: 'no extractor, skipped', id, hostings: skipped, counts: Object.fromEntries(noExtractor) });
     const usable = unique.filter(extractorFor);
-    if (env.EXTRACT_MODE === 'lazy') return usable.map((l) => toStream(l, lazyUrl(mf, l)));
+    if (env.EXTRACT_MODE === 'lazy') return usable.map((l) => play(l, lazyUrl(mf, l)));
     const urls = await time('extract', () =>
       Promise.all(
         usable.map((l) =>
@@ -136,10 +140,10 @@ export function createApp(deps: Deps) {
         ),
       ),
     );
-    return usable.flatMap((l, i) => (urls[i] ? [toStream(l, urls[i])] : []));
+    return usable.flatMap((l, i) => (urls[i] ? [play(l, urls[i])] : []));
   }
 
-  async function streams(type: string, id: string, sources: string[]) {
+  async function streams(type: string, id: string, sources: string[], base: string) {
     const valid = type === 'movie' ? /^tt\d+$/ : /^tt\d+:\d+:\d+$/;
     if (!sources.includes('zaluknij') || !valid.test(id)) return [];
     const ms: Record<string, number> = {};
@@ -147,7 +151,7 @@ export function createApp(deps: Deps) {
     const signal = AbortSignal.timeout(deps.budgetMs ?? 6500);
     const deadline = new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(new Error('request budget exceeded')), { once: true }));
     try {
-      const list = await Promise.race([titleStreams(id, type, ms, signal), deadline]);
+      const list = await Promise.race([titleStreams(id, type, ms, signal, base), deadline]);
       log({ msg: 'stream', id, streams: list.length, ms: { tmdb: 0, search: 0, links: 0, extract: 0, ...ms, total: Date.now() - started } });
       return list;
     } catch (e) {
@@ -156,11 +160,12 @@ export function createApp(deps: Deps) {
     }
   }
 
+  const ownBase = (req: IncomingMessage) => `${String(req.headers['x-forwarded-proto'] ?? 'http').split(',')[0].trim()}://${req.headers.host}`;
+
   function configurePage(req: IncomingMessage, url: URL) {
     const chosen = url.searchParams.getAll('sources');
-    const proto = String(req.headers['x-forwarded-proto'] ?? 'http').split(',')[0].trim();
     const manifest = chosen.length
-      ? `${proto}://${req.headers.host}/${encryptConfig({ sources: chosen }, env.SECRET_KEY)}/manifest.json`
+      ? `${ownBase(req)}/${encryptConfig({ sources: chosen }, env.SECRET_KEY)}/manifest.json`
       : '';
     const boxes = SOURCES.map((s) => `<label><input type="checkbox" name="sources" value="${s}" checked> ${s}</label>`).join('<br>');
     return `<!DOCTYPE html><html lang="pl"><meta charset="utf-8"><title>PL Streams</title>
@@ -178,12 +183,23 @@ ${manifest ? `<p>URL manifestu:</p><p><code>${esc(manifest)}</code></p><p><a hre
     if (url.pathname === '/' || url.pathname === '/configure' || /^\/[^/]+\/configure$/.test(url.pathname))
       return send(200, configurePage(req, url), 'text/html');
     if (url.pathname === '/manifest.json') return send(200, MANIFEST);
+    const play = url.pathname.match(/^\/play\/([^/]*)$/);
+    if (play) {
+      let target: string;
+      try {
+        target = decrypt(play[1], env.SECRET_KEY);
+      } catch {
+        return send(400, { error: 'Invalid play token' });
+      }
+      res.writeHead(302, { location: target, 'access-control-allow-origin': '*' });
+      return res.end();
+    }
     const m = url.pathname.match(/^\/([^/]+)\/(manifest\.json|stream\/(movie|series)\/([^/]+)\.json)$/);
     if (!m) return send(404, { error: 'Not found' });
     const cfg = decryptConfig(m[1], env.SECRET_KEY);
     if (!cfg) return send(400, { error: 'Invalid or corrupted config in the URL. Generate a new one at /configure.' });
     if (m[2] === 'manifest.json') return send(200, MANIFEST);
-    return send(200, { streams: await streams(m[3], decodeURIComponent(m[4]), cfg.sources) });
+    return send(200, { streams: await streams(m[3], decodeURIComponent(m[4]), cfg.sources, env.ADDON_PUBLIC_URL || ownBase(req)) });
   }
 
   return (req: IncomingMessage, res: ServerResponse) => {
