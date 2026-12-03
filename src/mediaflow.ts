@@ -18,9 +18,9 @@ type Opts = { fetch: typeof fetch; url: string; publicUrl: string; password: str
  * Resolves an embed to a playable MediaFlow proxy URL. The password goes to MediaFlow in a header (it logs
  * query strings); the player URL must carry it as `api_password`, as MediaFlow requires.
  */
-export async function extract(o: Opts, l: Link): Promise<string> {
+export async function extract(o: Opts, l: Link, signal?: AbortSignal): Promise<string> {
   const q = new URLSearchParams({ host: extractorFor(l), d: l.embedUrl, redirect_stream: 'false' });
-  const res = await o.fetch(`${o.url}/extractor/video?${q}`, { headers: { api_password: o.password }, signal: AbortSignal.timeout(o.timeoutMs) });
+  const res = await o.fetch(`${o.url}/extractor/video?${q}`, { headers: { api_password: o.password }, signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(o.timeoutMs)]) : AbortSignal.timeout(o.timeoutMs) });
   if (!res.ok) throw new Error(`MediaFlow ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const j = await res.json();
   const out = new URL(new URL(j.mediaflow_proxy_url).pathname, o.publicUrl);

@@ -18,7 +18,7 @@ export type Env = {
   EXTRACT_MODE?: string;
 };
 export type Log = (entry: Record<string, unknown>) => void;
-export type Deps = { env: Env; fetch: typeof fetch; log: Log; extractTimeoutMs?: number };
+export type Deps = { env: Env; fetch: typeof fetch; log: Log; extractTimeoutMs?: number; /** whole /stream request; AIOStreams gives up at 7 s */ budgetMs?: number };
 
 const MANIFEST = {
   id: 'pl.streams',
@@ -42,6 +42,7 @@ function toStream(l: Link, url: string) {
     name: `PL Streams\n${quality}`,
     description: [version, quality, l.service, l.hosting].join(' · '),
     url,
+    // no notWebReady: MediaFlow URLs are HTTPS with CORS; no filename: zaluknij does not give one
     behaviorHints: { bingeGroup: `plstreams-${l.service}-${version}-${l.hosting}` },
   };
 }
@@ -58,6 +59,8 @@ function ttlCache() {
     const hit = map.get(key);
     if (hit && hit.exp > Date.now()) return hit.value as Promise<T>;
     const value = fn();
+    const now = Date.now();
+    for (const [k, e] of map) if (e.exp <= now) map.delete(k);
     map.set(key, { exp: Infinity, value });
     value.then((v) => map.set(key, { exp: Date.now() + ttl(v), value }), () => map.delete(key));
     return value;
@@ -81,7 +84,8 @@ export function createApp(deps: Deps) {
   const noExtractor = new Map<string, number>();
   const orEmpty = (long: number) => (v: unknown) => (v && (!Array.isArray(v) || v.length) ? long : TTL.empty);
 
-  async function titleStreams(id: string, type: string, ms: Record<string, number>) {
+  async function titleStreams(id: string, type: string, ms: Record<string, number>, signal: AbortSignal) {
+    const get = (url: string) => zget(url, signal);
     const time = async <T>(stage: string, fn: () => Promise<T>) => {
       const t0 = Date.now();
       try {
@@ -91,29 +95,29 @@ export function createApp(deps: Deps) {
       }
     };
     const [imdb, season, episode] = id.split(':');
-    let fresh: string | undefined; // page HTML fetched while searching, reused once
     const page = await cached(`page:${imdb}`, orEmpty(TTL.page), async () => {
-      const title = await time('tmdb', () => findTitle(deps.fetch, env.TMDB_API_KEY, imdb));
-      if (!title) return log({ msg: 'tmdb: unknown id', imdb }), '';
-      if (title.type !== type) return log({ msg: 'tmdb: type mismatch', imdb, requested: type, found: title.type }), '';
+      const title = await time('tmdb', () => findTitle(deps.fetch, env.TMDB_API_KEY, imdb, signal));
+      if (!title) return log({ msg: 'tmdb: unknown id', imdb }), undefined;
+      if (title.type !== type) return log({ msg: 'tmdb: type mismatch', imdb, requested: type, found: title.type }), undefined;
       if (!title.year) log({ msg: 'tmdb: unknown year, matching by title only', imdb });
-      const found = await time('search', () => findPage(zget, title));
+      const found = await time('search', () => findPage(get, title));
       if (!found) log({ msg: 'zaluknij: no match', imdb, title: title.title, original: title.original, year: title.year });
-      fresh = found?.html;
-      return found?.url ?? '';
+      return found;
     });
     if (!page) return [];
+    const fresh = page.html; // series page HTML when the search just fetched it; used once,
+    delete page.html; // then dropped so the 30-day cache keeps the URL only
     const linksUrl =
       type === 'movie'
-        ? page
-        : await cached(`episode:${page}:${season}:${episode}`, orEmpty(TTL.links), async () => {
-            const url = episodeUrl(fresh ?? (await time('links', () => zget(page))), Number(season), Number(episode)) ?? '';
-            if (!url) log({ msg: 'zaluknij: no such episode', id, page });
+        ? page.url
+        : await cached(`episode:${page.url}:${season}:${episode}`, orEmpty(TTL.links), async () => {
+            const url = episodeUrl(fresh ?? (await time('links', () => get(page.url))), Number(season), Number(episode)) ?? '';
+            if (!url) log({ msg: 'zaluknij: no such episode', id, page: page.url });
             return url;
           });
     if (!linksUrl) return [];
     const links = await cached(`links:${linksUrl}`, orEmpty(TTL.links), async () => {
-      const links = parseLinks(await time('links', () => zget(linksUrl)));
+      const links = parseLinks(await time('links', () => get(linksUrl)));
       if (!links.length) log({ msg: 'zaluknij: no links on page (HTML changed?)', id, page: linksUrl });
       return links;
     });
@@ -127,7 +131,7 @@ export function createApp(deps: Deps) {
       Promise.all(
         usable.map((l) =>
           cached(`extract:${l.embedUrl}`, (u) => (u ? TTL.extract : TTL.failed), () =>
-            extract(mf, l).catch((e) => (log({ msg: 'extract failed', id, hosting: l.hosting, error: String(e) }), '')),
+            extract(mf, l, signal).catch((e) => (log({ msg: 'extract failed', id, hosting: l.hosting, error: String(e) }), '')),
           ),
         ),
       ),
@@ -140,8 +144,10 @@ export function createApp(deps: Deps) {
     if (!sources.includes('zaluknij') || !valid.test(id)) return [];
     const ms: Record<string, number> = {};
     const started = Date.now();
+    const signal = AbortSignal.timeout(deps.budgetMs ?? 6500);
+    const deadline = new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(new Error('request budget exceeded')), { once: true }));
     try {
-      const list = await titleStreams(id, type, ms);
+      const list = await Promise.race([titleStreams(id, type, ms, signal), deadline]);
       log({ msg: 'stream', id, streams: list.length, ms: { tmdb: 0, search: 0, links: 0, extract: 0, ...ms, total: Date.now() - started } });
       return list;
     } catch (e) {
@@ -154,11 +160,12 @@ export function createApp(deps: Deps) {
     const chosen = url.searchParams.getAll('sources');
     const proto = String(req.headers['x-forwarded-proto'] ?? 'http').split(',')[0].trim();
     const manifest = chosen.length
-      ? `${proto}://${req.headers.host}/${encryptConfig({ sources: chosen.filter((s) => SOURCES.includes(s)) }, env.SECRET_KEY)}/manifest.json`
+      ? `${proto}://${req.headers.host}/${encryptConfig({ sources: chosen }, env.SECRET_KEY)}/manifest.json`
       : '';
     const boxes = SOURCES.map((s) => `<label><input type="checkbox" name="sources" value="${s}" checked> ${s}</label>`).join('<br>');
     return `<!DOCTYPE html><html lang="pl"><meta charset="utf-8"><title>PL Streams</title>
-<h1>PL Streams</h1><form method="get" action="/configure">${boxes}<br><button>Generuj URL</button></form>
+<h1>PL Streams</h1><form method="get" action="/configure"><input type="hidden" name="submitted" value="1">${boxes}<br><button>Generuj URL</button></form>
+${url.searchParams.has('submitted') && !chosen.length ? '<p>Wybierz co najmniej jedno źródło.</p>' : ''}
 ${manifest ? `<p>URL manifestu:</p><p><code>${esc(manifest)}</code></p><p><a href="${esc(manifest.replace(/^https?/, 'stremio'))}">Zainstaluj w Stremio</a></p>` : ''}</html>`;
   }
 
