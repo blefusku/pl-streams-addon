@@ -2,8 +2,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { decryptConfig, encryptConfig, SOURCES } from './config.ts';
 import { cloudflareClient } from './cloudflare.ts';
 import { findTitle } from './tmdb.ts';
-import { zaluknijMovieLinks, type Link } from './zaluknij.ts';
-import { extract, extractorFor } from './mediaflow.ts';
+import { episodeUrl, findPage, parseLinks, type Link } from './zaluknij.ts';
+import { extract, extractorFor, lazyUrl } from './mediaflow.ts';
 
 export type Env = {
   SECRET_KEY: string;
@@ -14,6 +14,8 @@ export type Env = {
   MEDIAFLOW_PASSWORD: string;
   BYPARR_URL: string;
   DATA_DIR: string;
+  /** `lazy`: stream URLs point at MediaFlow `/extractor/video?redirect_stream=true`, no extraction in `/stream`. */
+  EXTRACT_MODE?: string;
 };
 export type Log = (entry: Record<string, unknown>) => void;
 export type Deps = { env: Env; fetch: typeof fetch; log: Log; extractTimeoutMs?: number };
@@ -44,6 +46,24 @@ function toStream(l: Link, url: string) {
   };
 }
 
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+/** TTLs: page URLs rarely move; link lists change; extracted URLs live ≥4 h (PLS-2), keep well under. */
+const TTL = { page: 30 * 24 * HOUR, links: 3 * HOUR, extract: 30 * MIN, empty: 10 * MIN, failed: 2 * MIN };
+
+/** In-process TTL cache of promises (concurrent callers share one fetch); rejections are not kept. */
+function ttlCache() {
+  const map = new Map<string, { exp: number; value: Promise<unknown> }>();
+  return function cached<T>(key: string, ttl: (v: T) => number, fn: () => Promise<T>): Promise<T> {
+    const hit = map.get(key);
+    if (hit && hit.exp > Date.now()) return hit.value as Promise<T>;
+    const value = fn();
+    map.set(key, { exp: Infinity, value });
+    value.then((v) => map.set(key, { exp: Date.now() + ttl(v), value }), () => map.delete(key));
+    return value;
+  };
+}
+
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
 export function createApp(deps: Deps) {
@@ -57,29 +77,75 @@ export function createApp(deps: Deps) {
     timeoutMs: deps.extractTimeoutMs ?? 3000,
   };
 
-  async function movieStreams(imdb: string) {
-    const title = await findTitle(deps.fetch, env.TMDB_API_KEY, imdb);
-    if (!title) return log({ msg: 'tmdb: unknown id', imdb }), [];
-    if (title.type !== 'movie') return log({ msg: 'tmdb: type mismatch', imdb, requested: 'movie', found: title.type }), [];
-    if (!title.year) log({ msg: 'tmdb: unknown year, matching by title only', imdb });
-    const { page, links } = await zaluknijMovieLinks(zget, title);
-    if (!page) return log({ msg: 'zaluknij: no match', imdb, title: title.title, original: title.original, year: title.year }), [];
-    if (!links.length) log({ msg: 'zaluknij: no links on page (HTML changed?)', imdb, page });
+  const cached = ttlCache();
+  const noExtractor = new Map<string, number>();
+  const orEmpty = (long: number) => (v: unknown) => (v && (!Array.isArray(v) || v.length) ? long : TTL.empty);
+
+  async function titleStreams(id: string, type: string, ms: Record<string, number>) {
+    const time = async <T>(stage: string, fn: () => Promise<T>) => {
+      const t0 = Date.now();
+      try {
+        return await fn();
+      } finally {
+        ms[stage] = (ms[stage] ?? 0) + Date.now() - t0;
+      }
+    };
+    const [imdb, season, episode] = id.split(':');
+    let fresh: string | undefined; // page HTML fetched while searching, reused once
+    const page = await cached(`page:${imdb}`, orEmpty(TTL.page), async () => {
+      const title = await time('tmdb', () => findTitle(deps.fetch, env.TMDB_API_KEY, imdb));
+      if (!title) return log({ msg: 'tmdb: unknown id', imdb }), '';
+      if (title.type !== type) return log({ msg: 'tmdb: type mismatch', imdb, requested: type, found: title.type }), '';
+      if (!title.year) log({ msg: 'tmdb: unknown year, matching by title only', imdb });
+      const found = await time('search', () => findPage(zget, title));
+      if (!found) log({ msg: 'zaluknij: no match', imdb, title: title.title, original: title.original, year: title.year });
+      fresh = found?.html;
+      return found?.url ?? '';
+    });
+    if (!page) return [];
+    const linksUrl =
+      type === 'movie'
+        ? page
+        : await cached(`episode:${page}:${season}:${episode}`, orEmpty(TTL.links), async () => {
+            const url = episodeUrl(fresh ?? (await time('links', () => zget(page))), Number(season), Number(episode)) ?? '';
+            if (!url) log({ msg: 'zaluknij: no such episode', id, page });
+            return url;
+          });
+    if (!linksUrl) return [];
+    const links = await cached(`links:${linksUrl}`, orEmpty(TTL.links), async () => {
+      const links = parseLinks(await time('links', () => zget(linksUrl)));
+      if (!links.length) log({ msg: 'zaluknij: no links on page (HTML changed?)', id, page: linksUrl });
+      return links;
+    });
     const unique = [...new Map(links.map((l) => [l.embedUrl, l])).values()];
     const skipped = unique.filter((l) => !extractorFor(l)).map((l) => l.hosting);
-    if (skipped.length) log({ msg: 'no extractor, skipped', imdb, hostings: skipped });
-    const results = await Promise.allSettled(unique.filter(extractorFor).map(async (l) => toStream(l, await extract(mf, l))));
-    for (const r of results) if (r.status === 'rejected') log({ msg: 'extract failed', imdb, error: String(r.reason) });
-    return results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
+    for (const h of skipped) noExtractor.set(h, (noExtractor.get(h) ?? 0) + 1);
+    if (skipped.length) log({ msg: 'no extractor, skipped', id, hostings: skipped, counts: Object.fromEntries(noExtractor) });
+    const usable = unique.filter(extractorFor);
+    if (env.EXTRACT_MODE === 'lazy') return usable.map((l) => toStream(l, lazyUrl(mf, l)));
+    const urls = await time('extract', () =>
+      Promise.all(
+        usable.map((l) =>
+          cached(`extract:${l.embedUrl}`, (u) => (u ? TTL.extract : TTL.failed), () =>
+            extract(mf, l).catch((e) => (log({ msg: 'extract failed', id, hosting: l.hosting, error: String(e) }), '')),
+          ),
+        ),
+      ),
+    );
+    return usable.flatMap((l, i) => (urls[i] ? [toStream(l, urls[i])] : []));
   }
 
   async function streams(type: string, id: string, sources: string[]) {
-    // shortcut: series (tt…:S:E) come in PLS-4
-    if (type !== 'movie' || !sources.includes('zaluknij') || !/^tt\d+$/.test(id)) return [];
+    const valid = type === 'movie' ? /^tt\d+$/ : /^tt\d+:\d+:\d+$/;
+    if (!sources.includes('zaluknij') || !valid.test(id)) return [];
+    const ms: Record<string, number> = {};
+    const started = Date.now();
     try {
-      return await movieStreams(id);
+      const list = await titleStreams(id, type, ms);
+      log({ msg: 'stream', id, streams: list.length, ms: { tmdb: 0, search: 0, links: 0, extract: 0, ...ms, total: Date.now() - started } });
+      return list;
     } catch (e) {
-      log({ msg: 'stream lookup failed', id, error: String(e) });
+      log({ msg: 'stream lookup failed', id, error: String(e), ms });
       return [];
     }
   }
