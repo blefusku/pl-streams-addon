@@ -6,17 +6,18 @@ const BASE = 'https://zaluknij.cc';
 const norm = (s: string) => s.toLowerCase().replace(/ł/g, 'l').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 const text = (s: string) => s.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 
-/** Search tiles: `<a href=".../film/{slug}-{year}" title="PL / Original" class="clearfix item">`. */
+/** Search tiles: `<a href=".../film/{slug}-{year}" title="PL / Original" class="clearfix item">`; series URLs `/serial-online/{id}/{slug}` carry no year. */
 function parseSearch(html: string) {
-  return [...html.matchAll(/<a href="([^"]+\/film\/[^"]+-(\d{4}))" title="([^"]*)" class="clearfix item">/g)].map(([, url, year, title]) => ({
+  return [...html.matchAll(/<a href="([^"]+\/(film|serial-online)\/[^"]+)" title="([^"]*)" class="clearfix item">/g)].map(([, url, kind, title]) => ({
     url,
-    year: Number(year),
+    type: kind === 'film' ? 'movie' : 'series',
+    year: Number(url.match(/-(\d{4})$/)?.[1]) || 0,
     names: title.split(' / ').map(norm),
   }));
 }
 
 /** `#link-list` rows: label, hosting (`data-iframe` = base64 JSON `{src}`), version, quality, … */
-function parseLinks(html: string): Link[] {
+export function parseLinks(html: string): Link[] {
   const table = html.match(/<div id="link-list"[\s\S]*?<\/table>/)?.[0] ?? '';
   return [...table.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].flatMap(([, row]) => {
     const frame = row.match(/data-iframe="([^"]+)"/)?.[1];
@@ -31,15 +32,30 @@ function parseLinks(html: string): Link[] {
   });
 }
 
-/** Movie links for a TMDB title: search by PL title, then original; same name, year ±1, nearest year wins (no year: first name match). */
-export async function zaluknijMovieLinks(get: (url: string) => Promise<string>, t: Title): Promise<{ page?: string; links: Link[] }> {
+/**
+ * zaluknij page of a TMDB title: search by PL title, then original; same type and name, year ±1, nearest year
+ * wins (no year: first name match). Series pages are fetched to read the year; `html` is the chosen page if fetched.
+ */
+export async function findPage(get: (url: string) => Promise<string>, t: Title): Promise<{ url: string; html?: string } | undefined> {
   const wanted = new Set([norm(t.title), norm(t.original)]);
   for (const q of new Set([t.title, t.original])) {
-    const tiles = parseSearch(await get(`${BASE}/wyszukiwarka?phrase=${encodeURIComponent(q)}`));
-    const best = tiles
-      .filter((x) => x.names.some((n) => wanted.has(n)) && (!t.year || Math.abs(x.year - t.year) <= 1))
-      .sort((a, b) => Math.abs(a.year - t.year) - Math.abs(b.year - t.year))[0];
-    if (best) return { page: best.url, links: parseLinks(await get(best.url)) };
+    const tiles = parseSearch(await get(`${BASE}/wyszukiwarka?phrase=${encodeURIComponent(q)}`)).filter(
+      (x) => x.type === t.type && x.names.some((n) => wanted.has(n)),
+    );
+    const found: { url: string; year: number; html?: string }[] = [];
+    for (const x of tiles) {
+      if (t.type === 'series' && t.year) {
+        const html = await get(x.url);
+        found.push({ url: x.url, html, year: Number(html.match(/Rok Produkcji:<\/li>\s*<li>(\d{4})/)?.[1]) || 0 });
+      } else found.push(x);
+    }
+    const best = found.filter((x) => !t.year || Math.abs(x.year - t.year) <= 1).sort((a, b) => Math.abs(a.year - t.year) - Math.abs(b.year - t.year))[0];
+    if (best) return { url: best.url, html: best.html };
   }
-  return { links: [] };
+}
+
+/** `#episode-list` link labelled `[sNNeNN]` for the given season and episode. */
+export function episodeUrl(seriesHtml: string, season: number, episode: number): string | undefined {
+  const list = seriesHtml.match(/id="episode-list"[\s\S]*/)?.[0] ?? '';
+  return [...list.matchAll(/<a href="([^"]+)">\[s(\d+)e(\d+)\]/g)].find(([, , s, e]) => Number(s) === season && Number(e) === episode)?.[1];
 }
