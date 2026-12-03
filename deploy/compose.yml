@@ -12,13 +12,13 @@ services:
       BYPARR_URL: http://byparr:8191
     volumes: ["addon-data:/data"] # Cloudflare cookie + caches
   mediaflow:
-    image: ghcr.io/mhdzumair/mediaflow-proxy-light:latest
+    image: ghcr.io/mhdzumair/mediaflow-proxy-light@sha256:44e10959417a2de569a998af28bd59ac14ab34225795de8326f60699717fbb5b
     restart: unless-stopped
     ports: ["${LAN_IP}:8889:8888"]
     environment:
       APP__AUTH__API_PASSWORD: ${MEDIAFLOW_PASSWORD}
   byparr:
-    image: ghcr.io/thephaseless/byparr:latest
+    image: ghcr.io/thephaseless/byparr@sha256:c66fa161187b8fa527bfad7eefa2647ea1c553f77df68cbffd6fe83366d1787b
     restart: unless-stopped
 volumes:
   addon-data:
