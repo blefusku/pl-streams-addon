@@ -5,3 +5,4 @@ dist/
 !.env.example
 # Filman materials (APK, reverse engineering), kept out of git
 materials/
+.playwright-cli/
