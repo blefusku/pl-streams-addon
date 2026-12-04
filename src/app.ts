@@ -28,7 +28,7 @@ const MANIFEST = {
   id: 'pl.streams',
   version: '0.1.0',
   name: 'PL Streams',
-  description: 'Streams from Polish sites (zaluknij.cc) (direct hostings, optionally more through MediaFlow Proxy)',
+  description: 'Streams from Polish sites (zaluknij.cc): direct hostings, more with MediaFlow Proxy',
   resources: ['stream'],
   types: ['movie', 'series'],
   idPrefixes: ['tt'],
@@ -62,7 +62,7 @@ function toStream(t: Title, id: string, l: Link, url: string) {
     name: `PL Streams\n${quality}`,
     description: [version, quality, source].join(' · '),
     url,
-    // no notWebReady: MediaFlow and direct hosting URLs are HTTPS
+    // no notWebReady: MediaFlow and direct hosting URLs are HTTPS with CORS (savefiles, vidara: checked 2026-12-04)
     behaviorHints: {
       bingeGroup: `plstreams-${l.service}-${version}-${l.hosting}`,
       filename: releaseName(t, l.service, version, quality, id),

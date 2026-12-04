@@ -11,4 +11,4 @@ if (missing.length) {
 const env = { DATA_DIR: './data', ...process.env } as unknown as Env;
 const log = (e: Record<string, unknown>) => console.log(JSON.stringify({ t: new Date().toISOString(), ...e }));
 const port = Number(process.env.PORT ?? 7000);
-createServer(createApp({ env, fetch, log })).listen(port, () => log({ msg: 'listening', port }));
+createServer(createApp({ env, fetch, log })).listen(port, () => log({ msg: 'listening', port, mediaflow: Boolean(env.MEDIAFLOW_URL) }));
