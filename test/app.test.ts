@@ -1288,11 +1288,15 @@ test('breaker strikes: not from a request whose limit is below the default', asy
 
 // ---- PLS-13: bajeczki24.pl ----
 
-const bajeczkiWeb: Route = (u) => {
+const bajeczkiWeb: Route = (u, i) => {
   if (u.pathname.endsWith('/find/tt27675583')) return tmdbFind('movie', 1081676, 'Znachor', 'Znachor', '2023-09-22');
-  if (u.hostname === 'api.bajeczki24.pl') return json(fx('bajeczki/search-znachor.json'));
+  if (u.pathname.endsWith('/find/tt1865718')) return tmdbFind('tv', 40075, 'Wodogrzmoty Małe', 'Gravity Falls', '2012-06-15');
+  if (u.hostname === 'api.bajeczki24.pl') return json(fx(/Wodogrzmoty/.test(String(i.body)) ? 'bajeczki/search-wodogrzmoty-male.json' : 'bajeczki/search-znachor.json'));
   if (u.hostname !== 'bajeczki24.pl') return;
-  const file = { '/glowna/': 'home-glowna.html', '/_assets/Search.C60eD4CL.js': 'Search.C60eD4CL.js', '/filmy/obyczajowe/znachor/': 'movie-znachor.html' }[u.pathname];
+  const file = {
+    '/glowna/': 'home-glowna.html', '/_assets/Search.C60eD4CL.js': 'Search.C60eD4CL.js', '/filmy/obyczajowe/znachor/': 'movie-znachor.html',
+    '/bajki/wodogrzmoty-male/': 'series-wodogrzmoty-male.html', '/bajki/wodogrzmoty-male/1/1/': 'episode-wodogrzmoty-male-1-1.html',
+  }[u.pathname];
   return file ? html(fx(`bajeczki/${file}`)) : html('not found', 404);
 };
 
@@ -1308,4 +1312,11 @@ test('bajeczki24.pl: Znachor (2023) → title page iframe → Byse stream; Byse 
   assert.equal(res.status, 200);
   assert.deepEqual((await res.json()).streams, []);
   assert.ok(errors(down).some((x) => /byse \/api\/videos\/2ot66w047b9d\/embed\/details 502/.test(x)), errors(down).join());
+});
+
+test('bajeczki24.pl cartoon episode: tt…:1:1 → series page by TMDB tv id → episode iframe → Byse stream', async () => {
+  const s = await start(web((u, i) => bajeczkiWeb(u, i) ?? byseWeb()(u, i)), { env: noMediaflowEnv(), ...byseSlow });
+  const list = await streams(s, 'tt1865718:1:1', 'series', ['bajeczki']);
+  assert.deepEqual(list.map((x) => x.description), ['PL · SD · bajeczki24.pl · byse']);
+  assert.ok(s.calls.some((c) => c.href === 'https://bysesukior.com/api/videos/38h0krrff44k/embed/details'));
 });

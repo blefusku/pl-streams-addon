@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { bajeczki } from '../src/bajeczki.ts';
+import { bajeczki, findPage } from '../src/bajeczki.ts';
 import type { Ctx, Query } from '../src/source.ts';
 import type { Title } from '../src/tmdb.ts';
 
@@ -10,14 +10,17 @@ const KEY = fx('Search.C60eD4CL.js').match(/Bearer ([0-9a-f]+)/)![1];
 
 const PAGES: Record<string, string> = {
   '/glowna/': 'home-glowna.html', '/_assets/Search.C60eD4CL.js': 'Search.C60eD4CL.js',
-  '/filmy/obyczajowe/znachor/': 'movie-znachor.html', '/filmy/obyczajowe/znachor-1982/': 'movie-znachor-1982.html',
+  '/filmy/obyczajowe/znachor/': 'movie-znachor.html',
   '/bajki/wodogrzmoty-male/': 'series-wodogrzmoty-male.html', '/bajki/wodogrzmoty-male/1/1/': 'episode-wodogrzmoty-male-1-1.html',
   '/seriale/dexter/': 'series-dexter.html', '/seriale/dexter/1/1/': 'episode-dexter-1-1.html',
 };
 const SEARCH: Record<string, string> = { Znachor: 'search-znachor.json', 'Wodogrzmoty Małe': 'search-wodogrzmoty-male.json', Dexter: 'search-dexter.json' };
 
-/** Recorded bajeczki24.pl: Meilisearch answers 403 to any key but the one in the Search bundle. */
-function site(o: { search?: Record<string, string>; bundles?: string[] } = {}) {
+/** The older same-title page of `search-znachor-two.json`: another TMDB id and Byse code. */
+const ZNACHOR_1982 = () => fx('movie-znachor.html').replaceAll('movie/1081676', 'movie/81708').replaceAll('2ot66w047b9d', 'old1982code');
+
+/** Recorded bajeczki24.pl: Meilisearch answers `denied` (403) to any key but the one in the Search bundle. */
+function site(o: { search?: Record<string, string>; bundles?: string[]; denied?: number } = {}) {
   const calls: string[] = [];
   const bundles = [...(o.bundles ?? [])];
   const f = async (input: string | URL | Request, init: RequestInit = {}) => {
@@ -27,12 +30,13 @@ function site(o: { search?: Record<string, string>; bundles?: string[] } = {}) {
       assert.equal(url.pathname, '/radar/v1/multi-search');
       const body = JSON.parse(String(init.body));
       assert.deepEqual(body.queries.map((q: { indexUid: string }) => q.indexUid), ['movies-v2', 'tv-shows-v2']);
-      if (new Headers(init.headers).get('authorization') !== `Bearer ${KEY}`) return new Response('{"code":"invalid_api_key"}', { status: 403 });
+      if (new Headers(init.headers).get('authorization') !== `Bearer ${KEY}`) return new Response('{"code":"invalid_api_key"}', { status: o.denied ?? 403 });
       const file = { ...SEARCH, ...o.search }[body.queries[0].q];
       return new Response(file ? fx(file) : '{"hits":[]}', { headers: { 'content-type': 'application/json' } });
     }
     assert.equal(url.hostname, 'bajeczki24.pl');
     if (url.pathname.startsWith('/_assets/') && bundles.length) return new Response(bundles.shift());
+    if (url.pathname === '/filmy/obyczajowe/znachor-1982/') return new Response(ZNACHOR_1982());
     return PAGES[url.pathname] ? new Response(fx(PAGES[url.pathname])) : new Response('not found', { status: 404 });
   };
   return { calls, fetch: f as typeof fetch };
@@ -52,8 +56,8 @@ test('movie: search by PL title, TMDB id from JSON-LD, the page iframe is a Byse
   const { c } = ctx();
   const links = await bajeczki(s.fetch).links({ title: ZNACHOR }, c);
   assert.deepEqual(links, [{ embedUrl: 'https://bysesukior.com/e/2ot66w047b9d', hosting: 'bysesukior.com', version: 'PL', quality: '', service: 'bajeczki' }]);
-  // Uległość (2024) is a near-year hit: its page is read and rejected (fake site: 404)
-  assert.deepEqual(s.calls.filter((p) => !p.startsWith('/filmy/thrillery/')), ['/glowna/', '/_assets/Search.C60eD4CL.js', 'search Znachor', '/filmy/obyczajowe/znachor/']);
+  // Uległość (2024, near year) is not read: a hit with the same name exists
+  assert.deepEqual(s.calls, ['/glowna/', '/_assets/Search.C60eD4CL.js', 'search Znachor', '/filmy/obyczajowe/znachor/']);
 });
 
 test('two hits with the same title: the TMDB id in JSON-LD picks the page, not the search rank', async () => {
@@ -107,11 +111,25 @@ test('the key is read once and kept; a 403 reads the bundle once more and retrie
   await src.links({ title: ZNACHOR }, c);
   assert.equal(s.calls.filter((p) => p.startsWith('/_assets/')).length, 1, 'key kept between requests');
 
-  const stale = site({ bundles: ['headers:{Authorization:`Bearer 0ld`}', fx('Search.C60eD4CL.js')] });
+  const stale = site({ bundles: ['headers:{Authorization:`Bearer 0ld`}', fx('Search.C60eD4CL.js')], denied: 401 });
   assert.equal((await bajeczki(stale.fetch).links({ title: ZNACHOR }, c)).length, 1);
   assert.deepEqual(stale.calls.filter((p) => p.startsWith('/_assets/') || p.startsWith('search')), ['/_assets/Search.C60eD4CL.js', 'search Znachor', '/_assets/Search.C60eD4CL.js', 'search Znachor']);
 
   const dead = site({ bundles: ['Bearer 0ld', 'Bearer 0lder', fx('Search.C60eD4CL.js')] });
   await assert.rejects(bajeczki(dead.fetch).links({ title: ZNACHOR }, c), /bajeczki search: HTTP 403/);
   assert.equal(dead.calls.filter((p) => p.startsWith('search')).length, 2, 'one retry only');
+});
+
+test('findPage: a page without a TMDB link passes on name and year ±1; a failing candidate page counts as no match', async () => {
+  const hit = (title: string, releaseYear: number, path: string) => ({ title, releaseYear, path });
+  const page = (name: string, alternate = '') => `<script type="application/ld+json">${JSON.stringify({ '@type': 'TVSeries', name, alternateName: alternate || undefined, sameAs: ['https://www.filmweb.pl/serial/x'] })}</script>`;
+  const pages: Record<string, string> = { '/bajki/smerfy/': page('Smerfy'), '/bajki/smerfy-2021/': page('Smerfy'), '/bajki/inna-bajka/': page('Inna bajka') };
+  const get = async (p: string) => (p === '/bajki/zepsuta/' ? Promise.reject(new Error('HTTP 500')) : (pages[p] ?? null));
+  const smerfy = title('series', 'Smerfy', 'The Smurfs', 2021, 1);
+  const one = (...hits: ReturnType<typeof hit>[]) => async () => hits;
+  assert.equal(await findPage(one(hit('Smerfy', 1981, '/bajki/smerfy/'), hit('Smerfy', 2021, '/bajki/smerfy-2021/')), get, smerfy), '/bajki/smerfy-2021/');
+  assert.equal(await findPage(one(hit('Smerfy', 2019, '/bajki/smerfy/')), get, smerfy), '', 'year off by 2');
+  assert.equal(await findPage(one(hit('Smerfy', 2021, '/bajki/zepsuta/'), hit('Smerfy', 2021, '/bajki/smerfy-2021/')), get, smerfy), '/bajki/smerfy-2021/');
+  // a non-Latin original folds to '': it must not match a page with no alternateName
+  assert.equal(await findPage(one(hit('Inna bajka', 2019, '/bajki/inna-bajka/')), get, title('series', 'Miecz zabójcy demonów', '鬼滅の刃', 2019, 2)), '');
 });

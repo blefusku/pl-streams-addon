@@ -12,8 +12,8 @@ const PATHS = { movie: /^\/filmy\//, series: /^\/(seriale|bajki)\// };
 type Hit = { title?: string; releaseYear?: number; path?: string };
 
 /** The Movie / TVSeries JSON-LD of a title page: `sameAs` names TMDB (`movie/1081676`, `tv/40075`), `alternateName` the original title. */
-function titleLd(html: string | null): { tmdb: string; original: string } {
-  for (const [, body] of (html ?? '').matchAll(/<script type="application\/ld\+json">([^<]*)<\/script>/g)) {
+function titleLd(html: string): { tmdb: string; original: string } {
+  for (const [, body] of html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)) {
     try {
       const ld = JSON.parse(body);
       if (ld['@type'] !== 'Movie' && ld['@type'] !== 'TVSeries') continue;
@@ -25,19 +25,22 @@ function titleLd(html: string | null): { tmdb: string; original: string } {
 }
 
 /**
- * Title page path of a TMDB title: PL title, then the original. Hits of the right kind with the same name or a year ±1
- * (Meilisearch is fuzzy) are read: the TMDB link in JSON-LD wins; a page without one passes on name and year. '' when nothing matches.
+ * Title page path of a TMDB title: PL title, then the original. Hits of the right kind with the same name are read, else
+ * those with a year ±1 (Meilisearch is fuzzy): the TMDB link in JSON-LD wins; a page without one passes on name and year.
+ * A page that fails or is gone counts as no match. '' when nothing matches.
  */
 export async function findPage(search: (q: string) => Promise<Hit[]>, get: (path: string) => Promise<string | null>, t: Title): Promise<string> {
-  const names = [t.title, t.original].map(norm);
+  const names = [t.title, t.original].map(norm).filter(Boolean); // a non-Latin original folds to ''
   const near = (y?: number) => !t.year || !y || Math.abs(y - t.year) <= 1;
   const want = `${t.type === 'movie' ? 'movie' : 'tv'}/${t.tmdb}`;
   for (const q of new Set([t.title, t.original])) {
-    const hits = (await search(q)).filter((h) => PATHS[t.type].test(h.path ?? '') && (names.includes(norm(h.title ?? '')) || near(h.releaseYear))).slice(0, MAX_CANDIDATES);
-    const lds = await Promise.all(hits.map(async (h) => titleLd(await get(h.path!))));
+    const kind = (await search(q)).filter((h) => PATHS[t.type].test(h.path ?? ''));
+    const named = kind.filter((h) => names.includes(norm(h.title ?? '')));
+    const hits = (named.length ? named : kind.filter((h) => near(h.releaseYear))).slice(0, MAX_CANDIDATES);
+    const lds = await Promise.all(hits.map((h) => get(h.path!).then((html) => (html === null ? null : titleLd(html)), () => null)));
     const hit =
-      hits.find((_, i) => lds[i].tmdb === want) ??
-      hits.find((h, i) => !lds[i].tmdb && near(h.releaseYear) && [h.title ?? '', lds[i].original].some((n) => names.includes(norm(n))));
+      hits.find((_, i) => lds[i]?.tmdb === want) ??
+      hits.find((h, i) => lds[i]?.tmdb === '' && near(h.releaseYear) && [h.title ?? '', lds[i]!.original].some((n) => names.includes(norm(n))));
     if (hit) return hit.path!;
   }
   return '';
@@ -95,7 +98,7 @@ export function bajeczki(f: typeof fetch): Source {
         return found;
       });
       if (!path) return [];
-      const target = season === undefined ? path : `${path}${season}/${episode}/`;
+      const target = season === undefined ? path : `${path.replace(/\/?$/, '/')}${season}/${episode}/`;
       return cached(`links:${target}`, 'links', async () => {
         const html = await time('links', () => page(target));
         const src = html?.match(/<iframe[^>]+src="([^"]+)"/)?.[1] ?? '';

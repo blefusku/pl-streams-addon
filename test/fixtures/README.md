@@ -186,6 +186,5 @@ Synthetic (made from the recorded files; more live search requests were not poss
 
 | File | Made from | What it shows |
 |---|---|---|
-| `search-znachor-two.json` | `search-znachor.json` | an older `Znachor` (1982, `/filmy/obyczajowe/znachor-1982/`) ranked first: same title twice |
-| `movie-znachor-1982.html` | `movie-znachor.html` | TMDB `movie/81708`, iframe code `old1982code` |
+| `search-znachor-two.json` | `search-znachor.json` | an older `Znachor` (1982, `/filmy/obyczajowe/znachor-1982/`) ranked first: same title twice; the test serves its page as `movie-znachor.html` with TMDB `movie/81708` and Byse code `old1982code` |
 | `search-wodogrzmoty-male.json`, `search-dexter.json` | the `Znachor` hit | a `tv-shows-v2` hit (`title`, `releaseYear`, `path`: the fields the Search bundle reads for both indexes) |
