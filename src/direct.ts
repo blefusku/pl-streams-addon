@@ -191,6 +191,8 @@ const probed =
     return resolved;
   };
 export const DIRECT_HOSTS = Object.keys(DIRECT);
+/** Stream URL bound to the extracting network (KVS `get_file`, Byse `asn=`): /play sends players away from home through MediaFlow. */
+export const IP_BOUND = ['byse', 'fsst.online', 'secvideo1.online'];
 /** Takes a family (`byse`) or any of its domains. */
 export const directFor = (l: { hosting: string }) => {
   const h = family(l.hosting);

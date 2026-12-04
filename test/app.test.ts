@@ -605,6 +605,9 @@ test('configure page lists hostings from code, with MediaFlow', async () => {
   assert.match(html, /voe\.sx<\/td><td>via MediaFlow<\/td><td><span class="ok">works/);
   assert.match(html, /savefiles\.com<\/td><td>direct/);
   assert.doesNotMatch(html, /cda\.pl/);
+  // IP-bound hostings (Byse, KVS): MediaFlow carries them outside the addon's network
+  for (const h of ['byse', 'fsst\\.online', 'secvideo1\\.online']) assert.match(html, new RegExp(`${h}</td><td>direct</td><td><span class="ok">works</span> <small>outside the addon's network the stream goes through MediaFlow</small>`));
+  assert.match(html, /savefiles\.com<\/td><td>direct<\/td><td><span class="ok">works<\/span><\/td>/);
 });
 
 test('configure page: CAM and AI versions unchecked by default, kept checked after submit, in the config', async () => {
@@ -650,8 +653,12 @@ test('configure page without MediaFlow: only direct hostings work', async () => 
   assert.match(html, /MediaFlow: none/);
   assert.match(html, /Only direct hostings will work: savefiles\.com, vidara\.to, vidneo\.cc, fsst\.online, byse, secvideo1\.online, vidara\.so\./);
   assert.match(html, /voe\.sx<\/td><td>via MediaFlow<\/td><td><span class="no">needs MediaFlow/);
-  assert.match(html, /vidara\.to<\/td><td>direct<\/td><td><span class="ok">works/);
-  assert.match(await page(base, '?lang=pl'), /MediaFlow: brak/);
+  assert.match(html, /vidara\.to<\/td><td>direct<\/td><td><span class="ok">works<\/span><\/td>/);
+  // IP-bound hostings work here, but may fail away from the addon's network (LTE); MediaFlow fixes that
+  assert.match(html, /byse<\/td><td>direct<\/td><td><span class="ok">works<\/span> <small>may not play outside the addon's network \(e\.g\. on LTE\); with MediaFlow it works everywhere<\/small>/);
+  const pl = await page(base, '?lang=pl');
+  assert.match(pl, /MediaFlow: brak/);
+  assert.match(pl, /fsst\.online<\/td><td>bezpośrednio<\/td><td><span class="ok">działa<\/span> <small>może nie działać poza siecią, w której działa addon \(np\. na LTE\); z MediaFlow działa wszędzie<\/small>/);
 });
 
 test('logo is served and manifest.logo is absolute', async () => {

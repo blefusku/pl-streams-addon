@@ -1,4 +1,4 @@
-import { DIRECT_HOSTS } from './direct.ts';
+import { DIRECT_HOSTS, IP_BOUND } from './direct.ts';
 import { MEDIAFLOW_HOSTS } from './mediaflow.ts';
 import { SITES } from './source.ts';
 import { TIMEOUT } from './config.ts';
@@ -10,7 +10,7 @@ const T = {
     other: 'English', steps: ['Źródła', 'Hostingi', 'Instalacja'], s1h: 'Wybierz źródła', s1p: 'Kolejne serwisy pojawią się tutaj, gdy będą gotowe.',
     pick: 'Wybierz co najmniej jedno źródło.', s2h: 'Hostingi wideo', s2p: 'Odznacz hostingi, z których addon ma nie zwracać linków.', use: 'Używaj', on: 'MediaFlow dostępny: wszystkie hostingi działają.',
     off: 'Ten serwer działa bez MediaFlow. Obsługiwane będą tylko hostingi bezpośrednie: ', host: 'Hosting', mode: 'Tryb', status: 'Status',
-    direct: 'bezpośrednio', proxy: 'przez MediaFlow', ok: 'działa', no: 'wymaga MediaFlow', s3h: 'Gotowe', s3p: 'Skopiuj URL albo zainstaluj jednym kliknięciem.',
+    direct: 'bezpośrednio', proxy: 'przez MediaFlow', ok: 'działa', no: 'wymaga MediaFlow', ipNo: 'może nie działać poza siecią, w której działa addon (np. na LTE); z MediaFlow działa wszędzie', ipMf: 'poza siecią addonu stream idzie przez MediaFlow', s3h: 'Gotowe', s3p: 'Skopiuj URL albo zainstaluj jednym kliknięciem.',
     s3none: 'Najpierw wybierz źródła i wygeneruj URL.', copy: 'Kopiuj', stremio: 'Zainstaluj w Stremio', aio: 'Dodaj do AIOStreams',
     aioHint: 'W AIOStreams dodaj własny addon i wklej skopiowany URL manifestu.', back: 'Wstecz', next: 'Dalej', gen: 'Generuj URL',
     mfY: 'MediaFlow: tak', mfN: 'MediaFlow: brak', films: 'filmy i seriale', url: 'URL manifestu',
@@ -23,7 +23,7 @@ const T = {
     other: 'Polski', steps: ['Sources', 'Hostings', 'Install'], s1h: 'Choose sources', s1p: 'New services will show up here when they are ready.',
     pick: 'Choose at least one source.', s2h: 'Video hostings', s2p: 'Uncheck the hostings you do not want links from.', use: 'Use', on: 'MediaFlow available: every hosting works.',
     off: 'This server runs without MediaFlow. Only direct hostings will work: ', host: 'Hosting', mode: 'Mode', status: 'Status',
-    direct: 'direct', proxy: 'via MediaFlow', ok: 'works', no: 'needs MediaFlow', s3h: 'Done', s3p: 'Copy the URL or install with one click.',
+    direct: 'direct', proxy: 'via MediaFlow', ok: 'works', no: 'needs MediaFlow', ipNo: "may not play outside the addon's network (e.g. on LTE); with MediaFlow it works everywhere", ipMf: "outside the addon's network the stream goes through MediaFlow", s3h: 'Done', s3p: 'Copy the URL or install with one click.',
     s3none: 'Choose sources and generate the URL first.', copy: 'Copy', stremio: 'Install in Stremio', aio: 'Add to AIOStreams',
     aioHint: 'In AIOStreams add a custom addon and paste the copied manifest URL.', back: 'Back', next: 'Next', gen: 'Generate URL',
     mfY: 'MediaFlow: yes', mfN: 'MediaFlow: none', films: 'movies and series', url: 'Manifest URL',
@@ -121,7 +121,8 @@ export function configurePage({ lang, url, mediaflow, manifest }: Opts) {
   const row = (h: string, direct: boolean) => {
     const ok = usable(mediaflow).includes(h);
     const box = `<input type="checkbox" name="hosts" value="${esc(h)}"${ok ? (!submitted || on.includes(h) ? ' checked' : '') : ' disabled'} aria-label="${esc(h)}">`;
-    return `<tr><td>${box}</td><td>${esc(h)}</td><td>${direct ? t.direct : t.proxy}</td><td><span class="${ok ? 'ok' : 'no'}">${ok ? t.ok : t.no}</span></td></tr>`;
+    const note = IP_BOUND.includes(h) ? ` <small>${esc(mediaflow ? t.ipMf : t.ipNo)}</small>` : '';
+    return `<tr><td>${box}</td><td>${esc(h)}</td><td>${direct ? t.direct : t.proxy}</td><td><span class="${ok ? 'ok' : 'no'}">${ok ? t.ok : t.no}</span>${note}</td></tr>`;
   };
   // opt-in: unchecked unless the form sent it
   const opt = (k: string, name: string, info: string) => `<label><input type="checkbox" name="${k}" value="1"${url.searchParams.has(k) ? ' checked' : ''}><b>${name}</b><small>${info}</small></label>`;
