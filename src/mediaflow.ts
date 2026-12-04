@@ -49,3 +49,7 @@ export async function extract(o: Opts, l: Link, signal?: AbortSignal): Promise<s
 export function lazyUrl(o: Opts, l: Link): string {
   return `${o.publicUrl}/extractor/video?${new URLSearchParams({ host: extractorFor(l), d: l.embedUrl, redirect_stream: 'true', api_password: o.password })}`;
 }
+
+/** Player URL that streams `url` through MediaFlow, so it is fetched from MediaFlow's IP; Range passes through. */
+export const proxyUrl = (o: Pick<Opts, 'publicUrl' | 'password'>, url: string) =>
+  `${o.publicUrl.replace(/\/$/, '')}/proxy/stream?${new URLSearchParams({ api_password: o.password, d: url })}`;

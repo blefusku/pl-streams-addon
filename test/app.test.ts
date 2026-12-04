@@ -175,8 +175,8 @@ async function streams(s: Awaited<ReturnType<typeof start>>, id: string, type = 
 }
 
 /** Follows one addon `/play/` redirect and returns its target. */
-async function target(url: string) {
-  const res = await fetch(url, { redirect: 'manual' });
+async function target(url: string, headers: Record<string, string> = {}) {
+  const res = await fetch(url, { redirect: 'manual', headers });
   assert.equal(res.status, 302);
   return new URL(res.headers.get('location')!);
 }
@@ -898,6 +898,34 @@ test('seriale.vip title page quality wins over the KVS label: CAM (opted in) is 
     'Lektor PL · 1080p · seriale.vip · fsst.online',
     'Lektor PL · 1080p · seriale.vip · vidara.so',
   ]);
+});
+
+// KVS links are bound to the IP that extracted them: outside home they go through MediaFlow (home IP)
+const KVS_MP4 = 'https://www.incvideo1.online/get_file/18/bdeb7ac87b961be5dd2289d33a0d22cb926894fe58/1010000/1010570/1010570_720p.mp4/';
+
+test('KVS /play: home LAN client gets the KVS URL, a VPN client (NPM X-Real-IP 10.8.0.1) the MediaFlow proxy; other hostings unchanged', async () => {
+  const s = await start(web(serialeVip), { env: { ...solvedEnv(), HOME_NETS: '192.168.1.0/24' } });
+  const [kvs, vidara] = await streams(s, 'tt1160419', 'movie', ['serialevip']);
+  assert.equal((await target(kvs.url, { 'x-real-ip': '192.168.1.123' })).href, KVS_MP4);
+  const mf = await target(kvs.url, { 'x-real-ip': '10.8.0.1' });
+  assert.equal(mf.origin + mf.pathname, 'https://mf.example/proxy/stream');
+  assert.equal(mf.searchParams.get('d'), KVS_MP4);
+  assert.equal(mf.searchParams.get('api_password'), 'mf-pass');
+  assert.match((await target(vidara.url, { 'x-real-ip': '10.8.0.1' })).pathname, /\/master\.m3u8$/, 'vidara is not IP-bound: direct from anywhere');
+});
+
+test('KVS /play: HOME_NETS unset means nobody is home (MediaFlow); without NPM the socket address counts; no MediaFlow: always direct', async () => {
+  const unset = await start(web(serialeVip), { env: solvedEnv() });
+  const kvs = (await streams(unset, 'tt1160419', 'movie', ['serialevip']))[0];
+  assert.equal((await target(kvs.url, { 'x-real-ip': '192.168.1.123' })).hostname, 'mf.example');
+  const lanPort = await start(web(serialeVip), { env: { ...solvedEnv(), HOME_NETS: '10.0.0.0/8, 127.0.0.0/8' } }); // socket: ::ffff:127.0.0.1
+  assert.equal((await target((await streams(lanPort, 'tt1160419', 'movie', ['serialevip']))[0].url)).href, KVS_MP4);
+  const noMf = await start(web(serialeVip), { env: { ...noMediaflowEnv(), HOME_NETS: '192.168.1.0/24' } });
+  assert.equal((await target((await streams(noMf, 'tt1160419', 'movie', ['serialevip']))[0].url, { 'x-real-ip': '10.8.0.1' })).href, KVS_MP4);
+});
+
+test('a bad HOME_NETS entry fails at start, not on the first play', () => {
+  assert.throws(() => createApp({ env: { ...env(), HOME_NETS: '192.168.1.0' }, fetch, log: () => {} }));
 });
 
 // ---- review fixes: /stream per source, TMDB type preference, qualities ----

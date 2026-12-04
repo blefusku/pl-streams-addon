@@ -7,10 +7,11 @@ import { obejrzyj } from './obejrzyj.ts';
 import { serialevip } from './serialevip.ts';
 import { filman } from './filman.ts';
 import { SITES, type Ctx, type Link, type Query, type Source } from './source.ts';
-import { extract, extractorFor, lazyUrl } from './mediaflow.ts';
-import { directFor, type Resolved } from './direct.ts';
+import { extract, extractorFor, lazyUrl, proxyUrl } from './mediaflow.ts';
+import { directFor, IP_BOUND, type Resolved } from './direct.ts';
 import { configurePage, filmanAccount, hostsOff, pickLang } from './configure.ts';
 import { readFileSync } from 'node:fs';
+import { BlockList, isIP } from 'node:net';
 
 export type Env = {
   SECRET_KEY: string;
@@ -26,6 +27,8 @@ export type Env = {
   EXTRACT_MODE?: string;
   /** Base URL players use to reach this addon (for `/play/` redirects); defaults to the request's own host. */
   ADDON_PUBLIC_URL?: string;
+  /** Home LAN CIDRs, comma-separated (e.g. 192.168.1.0/24): IP-bound streams play direct there, through MediaFlow elsewhere. Unset: nobody is home. */
+  HOME_NETS?: string;
 };
 export type Log = (entry: Record<string, unknown>) => void;
 export type Deps = {
@@ -143,6 +146,16 @@ export function createApp(deps: Deps) {
     timeoutMs: deps.extractTimeoutMs ?? 3000,
   };
 
+  const homeNets = new BlockList();
+  for (const net of (env.HOME_NETS ?? '').split(/[\s,]+/).filter(Boolean)) {
+    const [addr, bits] = net.split('/');
+    homeNets.addSubnet(addr, Number(bits), isIP(addr) === 6 ? 'ipv6' : 'ipv4'); // throws on a bad entry: fail at start
+  }
+  /** X-Real-IP from the reverse proxy, else the socket (direct LAN port). A forged header only gets the forger
+   * the direct link, which the CDN refuses off the home IP: harmless. VPN clients have private IPs too, so home = HOME_NETS only. */
+  const clientIp = (req: IncomingMessage) => String(req.headers['x-real-ip'] ?? req.socket.remoteAddress ?? '');
+  const atHome = (ip: string) => isIP(ip) > 0 && homeNets.check(ip, isIP(ip) === 6 ? 'ipv6' : 'ipv4');
+
   const cached = ttlCache();
   const noExtractor = new Map<string, number>();
   /** Source name → strikes in a row, skip end, last strike: a site that is down would eat the whole budget each time. */
@@ -161,7 +174,8 @@ export function createApp(deps: Deps) {
     // HLS gets an ISM-style suffix: ExoPlayer reads it as HLS (WuPlay error 3003 and stutter without a hint),
     // AIOStreams' live check (path ends in .m3u8) misses it
     const hint = (url: string) => (new URL(url).pathname.endsWith('.m3u8') ? '.ism/manifest(format=m3u8-aapl)' : '');
-    const play = (l: Link, url: string) => toStream(t, id, l, `${base}/play/${encrypt(url, env.SECRET_KEY)}${hint(url)}`);
+    // `ip:` marks an IP-bound stream for /play
+    const play = (l: Link, url: string) => toStream(t, id, l, `${base}/play/${encrypt((IP_BOUND.has(l.hosting) ? 'ip:' : '') + url, env.SECRET_KEY)}${hint(url)}`);
     const all = [...new Map(links.map((l) => [l.embedUrl, l])).values()];
     // owner: CAM quality and AI versions are opt-in (configure page)
     const dropCam = (l: Link) => !cfg.cam && qualityOf(l) === 'CAM';
@@ -305,7 +319,14 @@ export function createApp(deps: Deps) {
       } catch {
         return send(400, { error: 'Invalid play token' });
       }
-      res.writeHead(302, { location: target, 'access-control-allow-origin': '*' });
+      const [, ipBound, url] = target.match(/^(ip:)?(.*)$/s)!;
+      let location = url;
+      if (ipBound && env.MEDIAFLOW_URL) {
+        const ip = clientIp(req);
+        if (!atHome(ip)) location = proxyUrl(mf, url);
+        log({ msg: 'play ip-bound', client: ip, via: location === url ? 'direct' : 'mediaflow' });
+      }
+      res.writeHead(302, { location, 'access-control-allow-origin': '*' });
       return res.end();
     }
     const m = url.pathname.match(/^\/([^/]+)\/(manifest\.json|stream\/(movie|series)\/([^/]+)\.json)$/);

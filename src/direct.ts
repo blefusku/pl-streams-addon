@@ -63,4 +63,6 @@ const probed =
     return resolved;
   };
 export const DIRECT_HOSTS = Object.keys(DIRECT);
+/** Stream URLs bound to the IP that extracted them (KVS `get_file` answers 410 elsewhere): MediaFlow plays them outside home. */
+export const IP_BOUND = new Set(['fsst.online', 'secvideo1.online']);
 export const directFor = (l: { hosting: string }) => DIRECT[l.hosting] && probed(l.hosting, DIRECT[l.hosting]);

@@ -1,6 +1,6 @@
 # Override: adds MediaFlow for the hostings without a direct extractor. Run from /root/plstreams:
 #   docker compose -f deploy/compose.yml -f deploy/compose.mediaflow.yml --env-file .env up -d --build
-# .env: MEDIAFLOW_PASSWORD, MEDIAFLOW_PUBLIC_URL, optional MEDIAFLOW_PATH and EXTRACT_MODE.
+# .env: MEDIAFLOW_PASSWORD, MEDIAFLOW_PUBLIC_URL, optional MEDIAFLOW_PATH, EXTRACT_MODE and HOME_NETS.
 services:
   addon:
     environment:
