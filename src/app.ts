@@ -145,6 +145,8 @@ export function createApp(deps: Deps) {
   const noExtractor = new Map<string, number>();
   /** Source name → time until which every request skips it: a site that is down would eat the whole budget each time. */
   const downUntil = new Map<string, number>();
+  /** Source name → failures in a row: one slow request (a cold title) does not take a site out. */
+  const downCount = new Map<string, number>();
   /** Direct wins over MediaFlow; MediaFlow only when configured. */
   const usableLink = (l: Pick<Link, 'hosting'>) => Boolean(directFor(l) || (env.MEDIAFLOW_URL && extractorFor(l)));
   const resolve = (l: Link, signal: AbortSignal): Promise<Resolved> =>
@@ -240,11 +242,16 @@ export function createApp(deps: Deps) {
         };
         const until = downUntil.get(s.name) ?? 0;
         if (until > Date.now()) return ctx.log({ msg: 'source skipped', until: new Date(until).toISOString() }), [];
-        return Promise.race([sourceStreams(s, q, id, cfg, ctx, base), deadline]).catch((e) => {
-          ctx.log({ msg: 'source failed', error: String(e) });
-          if (isDown(e)) downUntil.set(s.name, Date.now() + TTL.failed);
-          return [];
-        });
+        return Promise.race([sourceStreams(s, q, id, cfg, ctx, base), deadline]).then(
+          (list) => (downCount.delete(s.name), list),
+          (e) => {
+            ctx.log({ msg: 'source failed', error: String(e) });
+            const fails = isDown(e) ? (downCount.get(s.name) ?? 0) + 1 : 0;
+            downCount.set(s.name, fails);
+            if (fails >= 2) downUntil.set(s.name, Date.now() + TTL.failed);
+            return [];
+          },
+        );
       }),
     );
     const list = per.flat();
