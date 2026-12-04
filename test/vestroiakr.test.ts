@@ -43,7 +43,7 @@ function ctx() {
 }
 
 const title = (type: Title['type'], title: string, original: string, year: number): Title => ({ type, title, original, year, imdb: 'tt1', tmdb: 1 });
-const link = (embedUrl: string, quality = ''): Link => ({ embedUrl, hosting: new URL(embedUrl).hostname, version: 'Dubbing PL', quality, service: 'vestroiakr' });
+const link = (embedUrl: string): Link => ({ embedUrl, hosting: new URL(embedUrl).hostname, version: 'Dubbing PL', quality: '720p', service: 'vestroiakr' });
 const run = async (q: Query) => {
   const s = site();
   const { logs, c } = ctx();
@@ -79,9 +79,9 @@ test('series: a `Brak Linku` row has no links and still counts; `ODCINEK POMINIÄ
   assert.deepEqual(yogi.links, [link('https://filemoon.to/d/bz3m9afluenu/Mis_Yogi_S01E01.mkv')]);
 });
 
-test('series: segments 1A/1B/1C are one episode; the quality comes from the file name', async () => {
+test('series: segments 1A/1B/1C are one episode; quality is always 720p (owner: HD), not the file name\'s 576p', async () => {
   const r = await run({ title: title('series', 'Laboratorium Dextera', "Dexter's Laboratory", 1996), season: 1, episode: 1 });
-  assert.deepEqual(r.links.map((l) => [l.embedUrl.match(/\/d\/(\w+)/)![1], l.quality]), [['wmfzsmhqos9r', '576p'], ['u8sjpzsbiunq', '576p'], ['80juyiluys6a', '576p']]);
+  assert.deepEqual(r.links.map((l) => [l.embedUrl.match(/\/d\/(\w+)/)![1], l.quality]), [['wmfzsmhqos9r', '720p'], ['u8sjpzsbiunq', '720p'], ['80juyiluys6a', '720p']]);
 });
 
 test('two posts with one name (AtomÃ³wki 1998, 2016): the year picks the post; every hosting link of the row', async () => {

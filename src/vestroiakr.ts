@@ -78,8 +78,8 @@ export function vestroiakr(f: typeof fetch): Source {
         if (text === null) return (log({ msg: 'vestroiakr: not found', post: id }), []);
         const found = season === undefined ? urls(text) : episodeUrls(text, season, episode!);
         if (!found.length) log(season === undefined ? { msg: 'vestroiakr: no links', post: id } : { msg: 'vestroiakr: no episode', post: id, season, episode });
-        // the site names no version or quality: every post is PL dubbing; some file names carry the resolution (`_-_576p.avi`)
-        return found.map((url): Link => ({ embedUrl: url, hosting: hostOf(url), version: 'Dubbing PL', quality: url.match(/(?<!\d)(\d{3,4}p)\.\w+$/)?.[1] ?? '', service: 'vestroiakr' }));
+        // the site names no version or quality: every post is PL dubbing; owner: label the whole source HD (720p)
+        return found.map((url): Link => ({ embedUrl: url, hosting: hostOf(url), version: 'Dubbing PL', quality: '720p', service: 'vestroiakr' }));
       });
     },
   };

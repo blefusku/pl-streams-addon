@@ -1348,8 +1348,8 @@ test('vestroiakr: Miasteczko Halloween (1993) → feed search → post → FileM
   };
   const s = await start(web((u, i) => vestroiakrWeb(u, i) ?? byseWeb()(u, i)), { env: noMediaflowEnv(), ...byseSlow });
   const list = await streams(s, 'tt0107688', 'movie', ['vestroiakr']);
-  assert.deepEqual(list.map((x) => x.description), ['Dubbing PL · SD · vestroiakr.blogspot.com · byse']);
-  assert.equal(list[0].behaviorHints.filename, 'The.Nightmare.Before.Christmas.1993.SD.WEB-DL.PL.DUBBING.mp4');
+  assert.deepEqual(list.map((x) => x.description), ['Dubbing PL · 720p · vestroiakr.blogspot.com · byse']);
+  assert.equal(list[0].behaviorHints.filename, 'The.Nightmare.Before.Christmas.1993.720p.WEB-DL.PL.DUBBING.mp4');
   assert.equal((await target(list[0].url)).href, BYSE_STRAIGHT);
   assert.ok(s.calls.some((c) => c.href === 'https://filemoon.to/api/videos/g8yrxywxv1ah/embed/details'));
 });
