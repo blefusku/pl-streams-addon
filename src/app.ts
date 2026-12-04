@@ -3,6 +3,7 @@ import { decrypt, decryptConfig, encrypt, encryptConfig, type Config } from './c
 import { cloudflareClient } from './cloudflare.ts';
 import { findTitle, type Title } from './tmdb.ts';
 import { zaluknij } from './zaluknij.ts';
+import { obejrzyj } from './obejrzyj.ts';
 import type { Ctx, Link, Query, Source } from './source.ts';
 import { extract, extractorFor, lazyUrl } from './mediaflow.ts';
 import { directFor } from './direct.ts';
@@ -40,7 +41,7 @@ const manifest = (base: string) => ({
   id: 'pl.streams',
   version: '0.1.0',
   name: 'PL Streams',
-  description: 'Streams from Polish sites (zaluknij.cc): direct hostings, more with MediaFlow Proxy',
+  description: 'Streams from Polish sites (zaluknij.cc, obejrzyj.to): direct hostings, more with MediaFlow Proxy',
   resources: ['stream'],
   types: ['movie', 'series'],
   idPrefixes: ['tt'],
@@ -52,11 +53,15 @@ const manifest = (base: string) => ({
 const PNG = Object.fromEntries(['logo', 'favicon'].map((n) => [`/${n}.png`, readFileSync(new URL(`../static/${n}.png`, import.meta.url))]));
 
 const VERSIONS: Record<string, string> = { Lektor: 'Lektor PL', Polski: 'PL', Dubbing: 'Dubbing PL', Napisy: 'Napisy PL' };
-const QUALITIES: Record<string, string> = { wysoka: '720p', 'średnia': '720p', niska: 'CAM' };
+/** zaluknij words, then obejrzyj values */
+const QUALITIES: Record<string, string> = { wysoka: '720p', 'średnia': '720p', niska: 'CAM', '1080p': '1080p', '720p': '720p', '4k': '2160p', cam: 'CAM' };
 
 // Napisy: no PL token (AIOStreams would read Polish audio); WERSJA keeps the owner's PL regex (pol2) matching
-const RELEASE: Record<string, string> = { 'Lektor PL': 'PL.LEKTOR', PL: 'PL', 'Dubbing PL': 'PL.DUBBING', 'Napisy PL': 'WERSJA.NAPISY' };
-const SITES: Record<string, string> = { zaluknij: 'zaluknij.cc' };
+// AI versions (obejrzyj): AI lektor / AI subtitles, marked in the name too
+const RELEASE: Record<string, string> = {
+  'Lektor PL': 'PL.LEKTOR', PL: 'PL', 'Dubbing PL': 'PL.DUBBING', 'Napisy PL': 'WERSJA.NAPISY', 'Lektor PL AI': 'PL.LEKTOR.AI', 'Napisy PL AI': 'WERSJA.NAPISY.AI',
+};
+const SITES: Record<string, string> = { zaluknij: 'zaluknij.cc', obejrzyj: 'obejrzyj.to' };
 const dots = (s: string) => s.replace(/ł/g, 'l').replace(/Ł/g, 'L').normalize('NFD').replace(/\p{M}/gu, '').replace(/[^A-Za-z0-9]+/g, '.').replace(/^\.|\.$/g, '');
 const pad = (n: string) => n.padStart(2, '0');
 
@@ -77,7 +82,7 @@ function toStream(t: Title, id: string, l: Link, url: string) {
     name: `PL Streams\n${quality}`,
     description: [version, quality, source].join(' · '),
     url,
-    // no notWebReady: MediaFlow and direct hosting URLs are HTTPS with CORS (savefiles, vidara: checked 2026-12-04)
+    // no notWebReady: MediaFlow and direct hosting URLs are HTTPS with CORS (savefiles, vidara, vidneo: checked 2026-12-04)
     behaviorHints: {
       bingeGroup: `plstreams-${l.service}-${version}-${l.hosting}`,
       filename: releaseName(t, l.service, version, quality, id),
@@ -110,6 +115,7 @@ export function createApp(deps: Deps) {
   const { env, log } = deps;
   const sources = deps.sources ?? [
     zaluknij(cloudflareClient({ fetch: deps.fetch, byparrUrl: env.BYPARR_URL, dataDir: env.DATA_DIR, log, siteUrl: 'https://zaluknij.cc/' })),
+    obejrzyj(deps.fetch),
   ];
   const mf = {
     fetch: deps.fetch,

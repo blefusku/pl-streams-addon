@@ -64,3 +64,27 @@ Recorded on 2026-12-04 with plain `fetch` (no cookies, desktop Chrome User-Agent
 |---|---|---|
 | `savefiles-dl-200.html` | `POST https://savefiles.com/dl` form `op=embed&file_code={code}&auto=1&referer=` | player page with `sources: [{file:"…/master.m3u8?…"}]` |
 | `vidara-stream-200.json` | `POST https://vidara.to/api/stream` JSON `{"filecode":"{code}","device":"web","codecs":{}}` | `streaming_url` (HLS master) |
+| `vidneo-embed-200.html` | `GET https://vidneo.cc/e/7urSq3rR2zH` (Kulawe konie S01E01) | Next.js player page; RSC payload has `\"src\":\"/hls/{id}/master.m3u8\"` |
+
+## obejrzyj/
+
+Recorded on 2026-12-04 from this Mac with curl: session from `GET https://obejrzyj.to/sanctum/csrf-cookie`, then headers
+`X-XSRF-TOKEN`, `Referer: https://obejrzyj.to/`, `Accept: application/json`. Trimmed by hand: `seo` and `credits` dropped,
+and from `title` / `episode` also `images`, `keywords`, `genres`, `production_countries`, `primary_video`, `trailer_video`.
+No cookies or IPs in the bodies.
+
+| File | Request | What it shows |
+|---|---|---|
+| `search-diuna.json` | `GET /api/v1/search/Diuna?loader=searchAutocomplete` | two results: `Diuna: Część druga` (tt15239678) first, `Diuna` 2021 (tt1160419, id 57488) second |
+| `search-odyseja.json` | `GET /api/v1/search/Odyseja?loader=searchAutocomplete` | one hit: `Odyseja` / The Odyssey 2026 (tt33764258, id 58039) |
+| `search-the-odyssey.json` | `GET /api/v1/search/The%20Odyssey?loader=searchAutocomplete` | the same title found by the original title |
+| `search-oppenheimer.json` | `GET /api/v1/search/Oppenheimer?loader=searchAutocomplete` | no results (`results: []`), title not on the site |
+| `search-kulawe-konie.json` | `GET /api/v1/search/Kulawe%20konie?loader=searchAutocomplete` | series `Kulawe konie` / Slow Horses (tt5875444, id 55145) |
+| `search-projekt-hail-mary.json` | `GET /api/v1/search/Projekt%20Hail%20Mary?loader=searchAutocomplete` | `Projekt Hail Mary` (tt12042730, id 57459) |
+| `title-58039-odyseja.json` | `GET /api/v1/titles/58039?loader=titlePage` | 4 vidneo videos: `lektor_pl_napisy_pl` 1080p, `lektor_pl_ai` 720p, `napisy_pl_ai` 1080p, `cam` |
+| `title-57459-projekt-hail-mary.json` | `GET /api/v1/titles/57459?loader=titlePage` | `streamlyplayero.online` (Byse) ×2 and `vidara.to` ×2 (`lektor_pl_ai`, `napisy_pl`) |
+| `title-57488-diuna.json` | `GET /api/v1/titles/57488?loader=titlePage` | `streamlyplayero.online` + `vidara.to`, both `lektor_pl_napisy_pl` 1080p |
+| `episode-55145-s01e01.json` | `GET /api/v1/titles/55145/seasons/1/episodes/1?loader=episodePage` | `episode.videos[]`: vidneo `lektor_pl_napisy_pl` and `lektor_pl_ai` |
+| `episode-404.json` | `GET /api/v1/titles/55145/seasons/1/episodes/99?loader=episodePage` | HTTP 404 `No query results for model [App\Models\Episode].` |
+
+Without `Referer` the title API answers 401 `{"message":""}`; on 2026-12-04 `Referer` alone (no cookies) was enough for 200.

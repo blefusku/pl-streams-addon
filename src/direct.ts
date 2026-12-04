@@ -24,6 +24,14 @@ const DIRECT: Record<string, Extractor> = {
     if (!url) throw new Error('vidara: no streaming_url');
     return url;
   },
+  // Next.js player: the RSC payload in the embed page names the master playlist (no token, Referer or UA needed)
+  'vidneo.cc': async (f, embedUrl, signal) => {
+    const res = await f(embedUrl, { headers: { 'user-agent': UA }, signal });
+    if (!res.ok) throw new Error(`vidneo.cc ${res.status}`);
+    const path = (await res.text()).match(/\/hls\/[\w-]+\/master\.m3u8/)?.[0];
+    if (!path) throw new Error('vidneo: no master playlist in the embed page');
+    return new URL(path, embedUrl).href;
+  },
 };
 /** The playlist probe drops deleted files: vidara's API still hands out a URL whose playlist answers 404. */
 const probed =

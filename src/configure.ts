@@ -84,7 +84,7 @@ export function configurePage({ lang, url, mediaflow, manifest }: Opts) {
   other.sort();
   const checked = (s: string) => (!submitted || chosen.includes(s) ? ' checked' : '');
   const sources = [
-    `<label><input type="checkbox" name="sources" value="zaluknij"${checked('zaluknij')}><b>zaluknij.cc</b><small>${t.films}</small></label>`,
+    ...[['zaluknij', 'zaluknij.cc'], ['obejrzyj', 'obejrzyj.to']].map(([v, n]) => `<label><input type="checkbox" name="sources" value="${v}"${checked(v)}><b>${n}</b><small>${t.films}</small></label>`),
     ...[['cda.pl', t.free], ['filman.cc', t.films]].map(([n, d]) => `<label class="soon"><input type="checkbox" disabled><b>${n}</b><small>${d} · ${t.soon}</small></label>`),
   ].join('');
   const row = (h: string, direct: boolean) => {
