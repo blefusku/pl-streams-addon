@@ -201,9 +201,14 @@ export function createApp(deps: Deps) {
           // Byse: one extraction per video code, whatever the domain or wrapper
           const code = byse && byseCode(l.embedUrl);
           const key = code ? `byse:${code}` : l.embedUrl;
+          // a timeout is not cached: a longer limit (another user, AIOStreams vs Stremio) tries again
           const job = cached(`extract:${key}`, (u) => (u ? (byse ? TTL.byse : TTL.extract) : TTL.failed), () =>
-            resolve(l, ctx.signal, cap).catch((e) => (ctx.log({ msg: 'extract failed', hosting: l.hosting, error: String(e) }), '')),
-          );
+            resolve(l, ctx.signal, cap).catch((e) => {
+              ctx.log({ msg: 'extract failed', hosting: l.hosting, error: String(e) });
+              if (isDown(e)) throw e;
+              return '' as const;
+            }),
+          ).catch(() => '' as const);
           // Byse: wait the per-link cap at most, ending before the source deadline; the job keeps filling the cache
           const wait = Math.min(cap, endsAt - Date.now() - 100);
           return byse ? Promise.race([job, sleep(wait, '' as const, { ref: false })]) : job;
@@ -278,8 +283,9 @@ export function createApp(deps: Deps) {
           (e) => {
             ctx.log({ msg: 'source failed', error: String(e) });
             const now = Date.now();
-            // a strike: down after a fair share of the budget (not starved by TMDB); concurrent requests on one hiccup count once
-            if (isDown(e) && now - t0 > budget / 2 && now - h.last > 1000) {
+            // a strike: down after a fair share of the budget (not starved by TMDB); concurrent requests on one hiccup count once;
+            // a limit below the default must not skip a working source for everyone
+            if (isDown(e) && scale(cfg) >= 1 && now - t0 > budget / 2 && now - h.last > 1000) {
               h.last = now;
               if (++h.fails >= 2) Object.assign(h, { fails: 0, until: now + SKIP_MS });
             }

@@ -625,7 +625,7 @@ test('configure page: CAM and AI versions unchecked by default, kept checked aft
 
 test('configure page: response time limit field shows 4500 by default, hint about AIOStreams; 8000 goes into the config, 20000 is clamped, 4500 and garbage are not stored', async () => {
   const { base } = await start();
-  assert.match(await page(base, '?lang=pl'), /<label>Limit czasu odpowiedzi \(ms\)<input type="number" name="timeoutMs" min="1000" max="12000" step="100" value="4500"><\/label><p>[^<]*AIOStreams[^<]*<\/p>/);
+  assert.match(await page(base, '?lang=pl'), /<label>Limit czasu odpowiedzi \(ms\)<input type="number" name="timeoutMs" min="1000" max="12000" step="1" value="4500"><\/label><p>[^<]*AIOStreams[^<]*<\/p>/);
   assert.match(await page(base, '?lang=en'), /<label>Response time limit \(ms\)<input type="number" name="timeoutMs"[^>]*value="4500"><\/label><p>[^<]*AIOStreams[^<]*<\/p>/);
   const post = async (timeout: string) => {
     const res = await (await fetch(`${base}/configure`, { method: 'POST', body: new URLSearchParams(`submitted=1&lang=en&sources=zaluknij&timeoutMs=${timeout}`) })).text();
@@ -1254,4 +1254,34 @@ test('response time limit: 8000 ms in the config lets a slow link through that t
   };
   assert.equal(await run(''), 0);
   assert.equal(await run('&timeoutMs=8000'), 1);
+});
+
+test('response time limit: a link that timed out under a short limit is extracted again by the next request with a longer one', async () => {
+  let n = 0;
+  const slow: Route = (u, init) =>
+    u.href === 'https://vidara.to/api/stream'
+      ? new Promise((resolve, reject) => {
+          n++;
+          const t = setTimeout(() => resolve(undefined), 400);
+          init.signal?.addEventListener('abort', () => (clearTimeout(t), reject(init.signal!.reason)));
+        })
+      : undefined;
+  const s = await start(web(slow), { env: noMediaflowEnv(), budgetMs: 450, extractTimeoutMs: 300, sources: [source('zaluknij', async () => [vidaraLink('zaluknij')])] });
+  assert.equal((await streams(s, 'tt1375666')).length, 0);
+  assert.equal((await streams(s, 'tt1375666', 'movie', undefined, '&timeoutMs=8000')).length, 1);
+  assert.equal(n, 2, 'the timeout was not cached');
+});
+
+test('breaker strikes: not from a request whose limit is below the default', async (t) => {
+  const clock = skewedClock(t);
+  let calls = 0;
+  const s = await start(web(), { env: solvedEnv(), budgetMs: 300, sources: [source('hang', () => (calls++, new Promise(() => {})))] });
+  const ask = (extra: string) => ((clock.skew += 10_000), streams(s, 'tt1375666', 'movie', ['hang'], extra));
+  await ask('&timeoutMs=2000');
+  await ask('&timeoutMs=2000');
+  await ask('');
+  assert.equal(calls, 3, 'short limits gave no strikes');
+  await ask('');
+  await ask('');
+  assert.equal(calls, 4, 'the default limit still strikes: skipped');
 });
