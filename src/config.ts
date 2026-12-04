@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 
-export type Config = { sources: string[] };
-export const SOURCES = ['zaluknij'];
+/** `hostsOff` lists disabled hostings, so a hosting added later is on in old URLs too. */
+export type Config = { sources: string[]; hostsOff: string[] };
 
 const key = (secret: string) => createHash('sha256').update(secret).digest();
 
@@ -27,7 +27,8 @@ export const encryptConfig = (cfg: Config, secret: string) => encrypt(JSON.strin
 export function decryptConfig(token: string, secret: string): Config | null {
   try {
     const cfg = JSON.parse(decrypt(token, secret));
-    return Array.isArray(cfg?.sources) ? { sources: cfg.sources.filter((s: unknown) => SOURCES.includes(s as string)) } : null;
+    const strings = (a: unknown) => (Array.isArray(a) ? a.filter((s) => typeof s === 'string') : []);
+    return Array.isArray(cfg?.sources) ? { sources: strings(cfg.sources), hostsOff: strings(cfg.hostsOff) } : null;
   } catch {
     return null;
   }

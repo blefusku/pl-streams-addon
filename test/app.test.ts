@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createApp, type Env } from '../src/app.ts';
+import { encryptConfig } from '../src/config.ts';
+import type { Link, Source } from '../src/source.ts';
 
 const fx = (p: string) => readFileSync(new URL(`./fixtures/${p}`, import.meta.url), 'utf8');
 
@@ -21,7 +23,7 @@ const env = (): Env => ({
   DATA_DIR: mkdtempSync(join(tmpdir(), 'pls-')),
 });
 
-async function start(route: Route = () => undefined, opts: { env?: Env; extractTimeoutMs?: number; budgetMs?: number } = {}) {
+async function start(route: Route = () => undefined, opts: { env?: Env; extractTimeoutMs?: number; budgetMs?: number; sources?: Source[] } = {}) {
   const calls: URL[] = [];
   const logs: unknown[] = [];
   const fakeFetch = async (input: string | URL | Request, init: RequestInit = {}) => {
@@ -31,7 +33,7 @@ async function start(route: Route = () => undefined, opts: { env?: Env; extractT
     if (!res) throw new Error(`unrouted fetch ${url}`);
     return res;
   };
-  const app = createApp({ env: opts.env ?? env(), fetch: fakeFetch as typeof fetch, log: (e) => logs.push(e), extractTimeoutMs: opts.extractTimeoutMs, budgetMs: opts.budgetMs });
+  const app = createApp({ env: opts.env ?? env(), fetch: fakeFetch as typeof fetch, log: (e) => logs.push(e), extractTimeoutMs: opts.extractTimeoutMs, budgetMs: opts.budgetMs, sources: opts.sources });
   const server = createServer(app).listen(0);
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   test.after(() => server.close());
@@ -157,8 +159,8 @@ function solvedEnv(): Env {
   return e;
 }
 
-async function streams(s: Awaited<ReturnType<typeof start>>, id: string, type = 'movie') {
-  const res = await fetch(`${await configUrl(s.base)}/stream/${type}/${id}.json`);
+async function streams(s: Awaited<ReturnType<typeof start>>, id: string, type = 'movie', sources?: string[]) {
+  const res = await fetch(`${await configUrl(s.base, sources)}/stream/${type}/${id}.json`);
   assert.equal(res.status, 200);
   return (await res.json()).streams as { name: string; description: string; url: string; behaviorHints: Record<string, unknown> }[];
 }
@@ -608,4 +610,88 @@ test('logo is served and manifest.logo is absolute', async () => {
   assert.equal((await (await fetch(`${base}/manifest.json`)).json()).logo, `${base}/logo.png`);
   const cfg = await configUrl(base);
   assert.equal((await (await fetch(`${cfg}/manifest.json`)).json()).logo, `${base}/logo.png`);
+});
+
+// ---- PLS-9: many sources, hosting choice ----
+
+const vidaraLink = (service: string): Link => ({ embedUrl: `https://vidara.to/e/${service.padEnd(13, 'x')}`, hosting: 'vidara.to', version: 'Lektor', quality: 'wysoka', service });
+const source = (name: string, links: Source['links']): Source => ({ name, links });
+
+test('sources run in parallel: one failing and one hanging source do not stop the others, both logged', async () => {
+  let seen: unknown;
+  const sources = [
+    source('other', async (q) => ((seen = q), [vidaraLink('other')])),
+    source('broken', async () => { throw new Error('boom'); }),
+    source('hang', () => new Promise(() => {})),
+  ];
+  const s = await start(web(), { env: solvedEnv(), budgetMs: 300, sources });
+  const list = await streams(s, 'tt1375666', 'movie', ['other', 'broken', 'hang']);
+  assert.deepEqual(list.map((x) => x.description), ['Lektor PL · 720p · other · vidara.to']);
+  const failed = s.logs.filter((l) => (l as { msg?: string }).msg === 'source failed') as { source: string; error: string }[];
+  assert.deepEqual(failed.map((l) => l.source).sort(), ['broken', 'hang']);
+  assert.match(failed.find((l) => l.source === 'broken')!.error, /boom/);
+  assert.match(failed.find((l) => l.source === 'hang')!.error, /budget/);
+  assert.deepEqual((seen as { title: { imdb: string; tmdb: number } }).title.imdb, 'tt1375666');
+  assert.equal((seen as { title: { tmdb: number } }).title.tmdb, 27205);
+});
+
+test('episode request passes season and episode to the source', async () => {
+  let seen: { season?: number; episode?: number } = {};
+  const s = await start(web(), { env: solvedEnv(), sources: [source('other', async (q) => ((seen = q), []))] });
+  await streams(s, 'tt5180504:2:3', 'series', ['other']);
+  assert.equal(seen.season, 2);
+  assert.equal(seen.episode, 3);
+});
+
+test('cache keys and logs are per source: the same key in two sources does not collide', async () => {
+  const sources = ['a', 'b'].map((name) =>
+    source(name, async (_q, ctx) => {
+      const svc = await ctx.cached('links:x', 'links', async () => name);
+      ctx.log({ msg: 'hello' });
+      return [vidaraLink(svc)];
+    }),
+  );
+  const s = await start(web(), { env: solvedEnv(), sources });
+  const list = await streams(s, 'tt1375666', 'movie', ['a', 'b']);
+  assert.deepEqual(list.map((x) => x.description).sort(), ['Lektor PL · 720p · a · vidara.to', 'Lektor PL · 720p · b · vidara.to']);
+  const hello = s.logs.filter((l) => (l as { msg?: string }).msg === 'hello') as { source: string; id: string }[];
+  assert.deepEqual(hello.map((l) => l.source).sort(), ['a', 'b']);
+  assert.ok(hello.every((l) => l.id === 'tt1375666'));
+  const stream = s.logs.find((l) => (l as { msg?: string }).msg === 'stream') as { sources: Record<string, number> };
+  assert.deepEqual(stream.sources, { a: 1, b: 1 });
+});
+
+test('a disabled hosting is neither extracted nor returned', async () => {
+  const s = await start(web(), { env: solvedEnv() });
+  const cfg = encryptConfig({ sources: ['zaluknij'], hostsOff: ['voe.sx', 'savefiles.com'] }, 'test-secret');
+  const list = (await (await fetch(`${s.base}/${cfg}/stream/movie/tt1375666.json`)).json()).streams as { description: string }[];
+  assert.equal(list.length, 3); // doodstream x2, vidmoly
+  assert.ok(!list.some((x) => /voe\.sx|savefiles/.test(x.description)));
+  assert.ok(!s.calls.some((c) => c.searchParams.get('host') === 'Voe' || c.hostname === 'savefiles.com'));
+});
+
+test('an old config URL with sources only keeps every hosting on', async () => {
+  const s = await start(web(), { env: solvedEnv() });
+  const cfg = encryptConfig({ sources: ['zaluknij'] } as never, 'test-secret');
+  const res = await fetch(`${s.base}/${cfg}/stream/movie/tt1375666.json`);
+  assert.equal((await res.json()).streams.length, 6);
+});
+
+test('configure: unchecked hostings go to the config as off; MediaFlow hostings only with MediaFlow', async () => {
+  const s = await start(web(), { env: solvedEnv() });
+  const html = await page(s.base, '?lang=en');
+  assert.match(html, /<input type="checkbox" name="hosts" value="voe\.sx" checked/);
+  assert.match(html, /<input type="checkbox" name="hosts" value="savefiles\.com" checked/);
+  const on = ['savefiles.com', 'vidara.to', 'doodstream.com', 'vidmoly.net', 'vidmoly.me', 'vidoza.net', 'streamtape.com'];
+  const form = await page(s.base, `?submitted=1&lang=en&sources=zaluknij&${on.map((h) => `hosts=${h}`).join('&')}`);
+  assert.match(form, /value="voe\.sx" aria-label/, 'unchecked hosting stays unchecked');
+  const cfg = form.match(/http:\/\/[^"<\s]+\/([^/]+)\/manifest\.json/)![1];
+  const list = (await (await fetch(`${s.base}/${cfg}/stream/movie/tt1375666.json`)).json()).streams as { description: string }[];
+  assert.equal(list.length, 4);
+  assert.ok(!list.some((x) => /voe\.sx/.test(x.description)));
+  const { MEDIAFLOW_URL, ...noMf } = env();
+  const bare = await start(undefined, { env: noMf });
+  const noMfHtml = await page(bare.base, '?lang=pl');
+  assert.match(noMfHtml, /value="voe\.sx" disabled/);
+  assert.match(noMfHtml, /Odznacz/);
 });

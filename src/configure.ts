@@ -6,7 +6,7 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const T = {
   pl: {
     other: 'English', steps: ['Źródła', 'Hostingi', 'Instalacja'], s1h: 'Wybierz źródła', s1p: 'Kolejne serwisy pojawią się tutaj, gdy będą gotowe.',
-    pick: 'Wybierz co najmniej jedno źródło.', s2h: 'Hostingi wideo', on: 'MediaFlow dostępny: wszystkie hostingi działają.',
+    pick: 'Wybierz co najmniej jedno źródło.', s2h: 'Hostingi wideo', s2p: 'Odznacz hostingi, z których addon ma nie zwracać linków.', use: 'Używaj', on: 'MediaFlow dostępny: wszystkie hostingi działają.',
     off: 'Ten serwer działa bez MediaFlow. Obsługiwane będą tylko hostingi bezpośrednie: ', host: 'Hosting', mode: 'Tryb', status: 'Status',
     direct: 'bezpośrednio', proxy: 'przez MediaFlow', ok: 'działa', no: 'wymaga MediaFlow', s3h: 'Gotowe', s3p: 'Skopiuj URL albo zainstaluj jednym kliknięciem.',
     s3none: 'Najpierw wybierz źródła i wygeneruj URL.', copy: 'Kopiuj', stremio: 'Zainstaluj w Stremio', aio: 'Dodaj do AIOStreams',
@@ -15,7 +15,7 @@ const T = {
   },
   en: {
     other: 'Polski', steps: ['Sources', 'Hostings', 'Install'], s1h: 'Choose sources', s1p: 'New services will show up here when they are ready.',
-    pick: 'Choose at least one source.', s2h: 'Video hostings', on: 'MediaFlow available: every hosting works.',
+    pick: 'Choose at least one source.', s2h: 'Video hostings', s2p: 'Uncheck the hostings you do not want links from.', use: 'Use', on: 'MediaFlow available: every hosting works.',
     off: 'This server runs without MediaFlow. Only direct hostings will work: ', host: 'Hosting', mode: 'Mode', status: 'Status',
     direct: 'direct', proxy: 'via MediaFlow', ok: 'works', no: 'needs MediaFlow', s3h: 'Done', s3p: 'Copy the URL or install with one click.',
     s3none: 'Choose sources and generate the URL first.', copy: 'Copy', stremio: 'Install in Stremio', aio: 'Add to AIOStreams',
@@ -46,7 +46,8 @@ section{display:flex;flex-direction:column;gap:20px}h2{margin:0;font-size:26px}p
 .srcs label.soon{border-color:#E2E8F0;background:#F8FAFC;opacity:.7}.srcs input{width:18px;height:18px;accent-color:#DC143C}
 .srcs b{font-size:16px}.srcs small{font-size:13px;color:#64748B}
 table{width:100%;border-collapse:collapse;font-size:14px}th{text-align:left;color:#64748B;font-weight:600;padding:8px 0}
-td{border-top:1px solid #F1F5F9;padding:10px 0;color:#475569}td:first-child{font-weight:600;color:#0F172A}
+td{border-top:1px solid #F1F5F9;padding:10px 0;color:#475569}td:nth-child(2){font-weight:600;color:#0F172A}
+td input{width:18px;height:18px;accent-color:#DC143C}
 .url{display:flex;gap:8px}.url input{flex:1;min-height:48px;padding:0 14px;border:1px solid #CBD5E1;border-radius:10px;font-family:ui-monospace,monospace;font-size:13px;color:#334155;background:#F8FAFC}
 .btn{min-height:48px;padding:0 20px;border-radius:12px;border:1px solid #CBD5E1;background:#fff;font-weight:600;color:#0F172A}
 .go{border:0;background:#DC143C;color:#fff;padding:0 28px}.inst{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
@@ -68,6 +69,7 @@ export function configurePage({ lang, url, mediaflow, manifest }: Opts) {
   const t = T[lang];
   const chosen = url.searchParams.getAll('sources');
   const submitted = url.searchParams.has('submitted');
+  const on = url.searchParams.getAll('hosts');
   const step = manifest ? 3 : 1;
   const other = new URLSearchParams(url.searchParams);
   other.set('lang', lang === 'pl' ? 'en' : 'pl');
@@ -77,9 +79,11 @@ export function configurePage({ lang, url, mediaflow, manifest }: Opts) {
     `<label><input type="checkbox" name="sources" value="zaluknij"${checked('zaluknij')}><b>zaluknij.cc</b><small>${t.films}</small></label>`,
     ...[['cda.pl', t.free], ['filman.cc', t.films]].map(([n, d]) => `<label class="soon"><input type="checkbox" disabled><b>${n}</b><small>${d} · ${t.soon}</small></label>`),
   ].join('');
+  // a hosting that cannot work here is not offered: it stays out of `hostsOff` and works once MediaFlow is set up
   const row = (h: string, direct: boolean) => {
     const ok = direct || mediaflow;
-    return `<tr><td>${esc(h)}</td><td>${direct ? t.direct : t.proxy}</td><td><span class="${ok ? 'ok' : 'no'}">${ok ? t.ok : t.no}</span></td></tr>`;
+    const box = `<input type="checkbox" name="hosts" value="${esc(h)}"${ok ? (!submitted || on.includes(h) ? ' checked' : '') : ' disabled'} aria-label="${esc(h)}">`;
+    return `<tr><td>${box}</td><td>${esc(h)}</td><td>${direct ? t.direct : t.proxy}</td><td><span class="${ok ? 'ok' : 'no'}">${ok ? t.ok : t.no}</span></td></tr>`;
   };
   const hosts = [...DIRECT_HOSTS.map((h) => row(h, true)), ...MEDIAFLOW_HOSTS.map((h) => row(h, false))].join('');
   const install = manifest
@@ -95,8 +99,8 @@ export function configurePage({ lang, url, mediaflow, manifest }: Opts) {
 <form method="get" action="/configure"><input type="hidden" name="submitted" value="1"><input type="hidden" name="lang" value="${lang}">
 <div class="card">
 <section><h2>${t.s1h}</h2><p>${t.s1p}</p>${submitted && !chosen.length ? `<p class="err">${t.pick}</p>` : ''}<div class="srcs">${sources}</div></section>
-<section><h2>${t.s2h}</h2><p>${mediaflow ? t.on : `${t.off}${DIRECT_HOSTS.join(', ')}.`}</p>
-<table><thead><tr><th>${t.host}</th><th>${t.mode}</th><th>${t.status}</th></tr></thead><tbody>${hosts}</tbody></table></section>
+<section><h2>${t.s2h}</h2><p>${mediaflow ? t.on : `${t.off}${DIRECT_HOSTS.join(', ')}.`} ${t.s2p}</p>
+<table><thead><tr><th>${t.use}</th><th>${t.host}</th><th>${t.mode}</th><th>${t.status}</th></tr></thead><tbody>${hosts}</tbody></table></section>
 <section${manifest ? '' : ' hidden'}><h2>${t.s3h}</h2>${install}</section>
 </div>
 <div class="nav"><button type="button" id="back" class="btn" hidden>${t.back}</button><button id="next" class="btn go" data-next="${t.next}" data-gen="${t.gen}">${t.gen}</button></div>

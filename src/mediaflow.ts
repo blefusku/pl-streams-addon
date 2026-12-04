@@ -1,4 +1,4 @@
-import type { Link } from './zaluknij.ts';
+import type { Link } from './source.ts';
 
 /** Embed hostname → MediaFlow extractor (from the PLS-2 spike). Hostings not listed have no working extractor. */
 const EXTRACTORS: Record<string, string> = {

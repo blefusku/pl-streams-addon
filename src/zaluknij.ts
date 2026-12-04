@@ -1,6 +1,5 @@
 import type { Title } from './tmdb.ts';
-
-export type Link = { embedUrl: string; hosting: string; version: string; quality: string; service: string };
+import type { Link, Source } from './source.ts';
 
 const BASE = 'https://zaluknij.cc';
 /** Same-name series whose pages are fetched to read the year. */
@@ -66,4 +65,36 @@ export async function findPage(get: (url: string) => Promise<string>, t: Title):
 export function episodeUrl(seriesHtml: string, season: number, episode: number): string | undefined {
   const list = seriesHtml.match(/id="episode-list"[\s\S]*/)?.[0] ?? '';
   return [...list.matchAll(/<a href="([^"]+)">\[s(\d+)e(\d+)\]/g)].find(([, , s, e]) => Number(s) === season && Number(e) === episode)?.[1];
+}
+
+/** zaluknij.cc as a source; `get` is the Cloudflare client (the site sits behind a challenge). */
+export function zaluknij(get: (url: string, signal?: AbortSignal) => Promise<string>): Source {
+  return {
+    name: 'zaluknij',
+    async links({ title, season, episode }, { signal, log, cached, time }) {
+      const fetchPage = (url: string) => get(url, signal);
+      const page = await cached(`page:${title.imdb}`, 'page', async () => {
+        const found = await time('search', () => findPage(fetchPage, title));
+        if (!found) log({ msg: 'zaluknij: no match', title: title.title, original: title.original, year: title.year });
+        return found;
+      });
+      if (!page) return [];
+      const fresh = page.html; // series page HTML when the search just fetched it; used once,
+      delete page.html; // then dropped so the 30-day cache keeps the URL only
+      const linksUrl =
+        season === undefined
+          ? page.url
+          : await cached(`episode:${page.url}:${season}:${episode}`, 'links', async () => {
+              const url = episodeUrl(fresh ?? (await time('links', () => fetchPage(page.url))), season, episode!) ?? '';
+              if (!url) log({ msg: 'zaluknij: no such episode', page: page.url });
+              return url;
+            });
+      if (!linksUrl) return [];
+      return cached(`links:${linksUrl}`, 'links', async () => {
+        const links = parseLinks(await time('links', () => fetchPage(linksUrl)));
+        if (!links.length) log({ msg: 'zaluknij: no links on page (HTML changed?)', page: linksUrl });
+        return links;
+      });
+    },
+  };
 }

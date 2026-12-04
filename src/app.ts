@@ -1,10 +1,11 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { decrypt, decryptConfig, encrypt, encryptConfig } from './config.ts';
+import { decrypt, decryptConfig, encrypt, encryptConfig, type Config } from './config.ts';
 import { cloudflareClient } from './cloudflare.ts';
 import { findTitle, type Title } from './tmdb.ts';
-import { episodeUrl, findPage, parseLinks, type Link } from './zaluknij.ts';
-import { extract, extractorFor, lazyUrl } from './mediaflow.ts';
-import { directFor } from './direct.ts';
+import { zaluknij } from './zaluknij.ts';
+import type { Ctx, Link, Source } from './source.ts';
+import { extract, extractorFor, lazyUrl, MEDIAFLOW_HOSTS } from './mediaflow.ts';
+import { directFor, DIRECT_HOSTS } from './direct.ts';
 import { configurePage, pickLang } from './configure.ts';
 import { readFileSync } from 'node:fs';
 
@@ -24,7 +25,16 @@ export type Env = {
   ADDON_PUBLIC_URL?: string;
 };
 export type Log = (entry: Record<string, unknown>) => void;
-export type Deps = { env: Env; fetch: typeof fetch; log: Log; extractTimeoutMs?: number; /** whole /stream request; AIOStreams gives up at 7 s */ budgetMs?: number };
+export type Deps = {
+  env: Env;
+  fetch: typeof fetch;
+  log: Log;
+  extractTimeoutMs?: number;
+  /** whole /stream request; AIOStreams gives up at 7 s */
+  budgetMs?: number;
+  /** Defaults to every site the addon knows; tests inject their own. */
+  sources?: Source[];
+};
 
 const manifest = (base: string) => ({
   id: 'pl.streams',
@@ -98,7 +108,9 @@ function ttlCache() {
 
 export function createApp(deps: Deps) {
   const { env, log } = deps;
-  const zget = cloudflareClient({ fetch: deps.fetch, byparrUrl: env.BYPARR_URL, dataDir: env.DATA_DIR, log, siteUrl: 'https://zaluknij.cc/' });
+  const sources = deps.sources ?? [
+    zaluknij(cloudflareClient({ fetch: deps.fetch, byparrUrl: env.BYPARR_URL, dataDir: env.DATA_DIR, log, siteUrl: 'https://zaluknij.cc/' })),
+  ];
   const mf = {
     fetch: deps.fetch,
     url: env.MEDIAFLOW_URL ?? '',
@@ -115,59 +127,26 @@ export function createApp(deps: Deps) {
     directFor(l)?.(deps.fetch, l.embedUrl, AbortSignal.any([signal, AbortSignal.timeout(mf.timeoutMs)])) ?? extract(mf, l, signal);
   const orEmpty = (long: number) => (v: unknown) => (v && (!Array.isArray(v) || v.length) ? long : TTL.empty);
 
-  async function titleStreams(id: string, type: string, ms: Record<string, number>, signal: AbortSignal, base: string) {
-    const get = (url: string) => zget(url, signal);
-    const time = async <T>(stage: string, fn: () => Promise<T>) => {
-      const t0 = Date.now();
-      try {
-        return await fn();
-      } finally {
-        ms[stage] = (ms[stage] ?? 0) + Date.now() - t0;
-      }
-    };
-    const [imdb, season, episode] = id.split(':');
-    const page = await cached(`page:${imdb}`, orEmpty(TTL.page), async () => {
-      const title = await time('tmdb', () => findTitle(deps.fetch, env.TMDB_API_KEY, imdb, signal));
-      if (!title) return log({ msg: 'tmdb: unknown id', imdb }), undefined;
-      if (title.type !== type) return log({ msg: 'tmdb: type mismatch', imdb, requested: type, found: title.type }), undefined;
-      if (!title.year) log({ msg: 'tmdb: unknown year, matching by title only', imdb });
-      const found = await time('search', () => findPage(get, title));
-      if (!found) return log({ msg: 'zaluknij: no match', imdb, title: title.title, original: title.original, year: title.year }), undefined;
-      return { ...found, title };
-    });
-    if (!page) return [];
+  /** One source end to end: links → hosting filter → extraction → streams. */
+  async function sourceStreams(s: Source, t: Title, id: string, cfg: Config, ctx: Ctx, base: string) {
+    const [, season, episode] = id.split(':');
+    const links = await s.links(season ? { title: t, season: Number(season), episode: Number(episode) } : { title: t }, ctx);
     // AIOStreams marks URLs ending in .m3u8 as live (no seeking): hand out an addon redirect, stream URL encrypted
     // HLS gets an ISM-style suffix: ExoPlayer reads it as HLS (WuPlay error 3003 and stutter without a hint),
     // AIOStreams' live check (path ends in .m3u8) misses it
     const hint = (url: string) => (new URL(url).pathname.endsWith('.m3u8') ? '.ism/manifest(format=m3u8-aapl)' : '');
-    const play = (l: Link, url: string) => toStream(page.title, id, l, `${base}/play/${encrypt(url, env.SECRET_KEY)}${hint(url)}`);
-    const fresh = page.html; // series page HTML when the search just fetched it; used once,
-    delete page.html; // then dropped so the 30-day cache keeps the URL only
-    const linksUrl =
-      type === 'movie'
-        ? page.url
-        : await cached(`episode:${page.url}:${season}:${episode}`, orEmpty(TTL.links), async () => {
-            const url = episodeUrl(fresh ?? (await time('links', () => get(page.url))), Number(season), Number(episode)) ?? '';
-            if (!url) log({ msg: 'zaluknij: no such episode', id, page: page.url });
-            return url;
-          });
-    if (!linksUrl) return [];
-    const links = await cached(`links:${linksUrl}`, orEmpty(TTL.links), async () => {
-      const links = parseLinks(await time('links', () => get(linksUrl)));
-      if (!links.length) log({ msg: 'zaluknij: no links on page (HTML changed?)', id, page: linksUrl });
-      return links;
-    });
+    const play = (l: Link, url: string) => toStream(t, id, l, `${base}/play/${encrypt(url, env.SECRET_KEY)}${hint(url)}`);
     const unique = [...new Map(links.map((l) => [l.embedUrl, l])).values()];
     const skipped = unique.filter((l) => !usableLink(l)).map((l) => l.hosting);
     for (const h of skipped) noExtractor.set(h, (noExtractor.get(h) ?? 0) + 1);
-    if (skipped.length) log({ msg: 'no extractor, skipped', id, hostings: skipped, counts: Object.fromEntries(noExtractor) });
-    const usable = unique.filter(usableLink);
+    if (skipped.length) ctx.log({ msg: 'no extractor, skipped', hostings: skipped, counts: Object.fromEntries(noExtractor) });
+    const usable = unique.filter((l) => usableLink(l) && !cfg.hostsOff.includes(l.hosting));
     const lazy = env.EXTRACT_MODE === 'lazy'; // MediaFlow links only; direct links are always resolved here
-    const urls = await time('extract', () =>
+    const urls = await ctx.time('extract', () =>
       Promise.all(
         usable.map((l) =>
           lazy && !directFor(l) ? lazyUrl(mf, l) : cached(`extract:${l.embedUrl}`, (u) => (u ? TTL.extract : TTL.failed), () =>
-            resolve(l, signal).catch((e) => (log({ msg: 'extract failed', id, hosting: l.hosting, error: String(e) }), '')),
+            resolve(l, ctx.signal).catch((e) => (ctx.log({ msg: 'extract failed', hosting: l.hosting, error: String(e) }), '')),
           ),
         ),
       ),
@@ -175,21 +154,51 @@ export function createApp(deps: Deps) {
     return usable.flatMap((l, i) => (urls[i] ? [play(l, urls[i])] : []));
   }
 
-  async function streams(type: string, id: string, sources: string[], base: string) {
+  async function streams(type: string, id: string, cfg: Config, base: string) {
     const valid = type === 'movie' ? /^tt\d+$/ : /^tt\d+:\d+:\d+$/;
-    if (!sources.includes('zaluknij') || !valid.test(id)) return [];
+    const chosen = sources.filter((s) => cfg.sources.includes(s.name));
+    if (!chosen.length || !valid.test(id)) return [];
     const ms: Record<string, number> = {};
+    const time: Ctx['time'] = async (stage, fn) => {
+      const t0 = Date.now();
+      try {
+        return await fn();
+      } finally {
+        ms[stage] = (ms[stage] ?? 0) + Date.now() - t0;
+      }
+    };
     const started = Date.now();
     const signal = AbortSignal.timeout(deps.budgetMs ?? 6500);
     const deadline = new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(new Error('request budget exceeded')), { once: true }));
+    const imdb = id.split(':')[0];
+    let t: Title | null;
     try {
-      const list = await Promise.race([titleStreams(id, type, ms, signal, base), deadline]);
-      log({ msg: 'stream', id, streams: list.length, ms: { tmdb: 0, search: 0, links: 0, extract: 0, ...ms, total: Date.now() - started } });
-      return list;
+      t = await Promise.race([cached(`title:${imdb}`, orEmpty(TTL.page), () => time('tmdb', () => findTitle(deps.fetch, env.TMDB_API_KEY, imdb, signal))), deadline]);
     } catch (e) {
       log({ msg: 'stream lookup failed', id, error: String(e), ms });
       return [];
     }
+    if (!t) log({ msg: 'tmdb: unknown id', imdb });
+    else if (t.type !== type) log({ msg: 'tmdb: type mismatch', imdb, requested: type, found: t.type });
+    else if (!t.year) log({ msg: 'tmdb: unknown year, matching by title only', imdb });
+    const title = t?.type === type ? t : null;
+    // each source races the budget alone: a slow or broken site drops only its own streams
+    const per = await Promise.all(
+      chosen.map((s) => {
+        if (!title) return [];
+        const ctx: Ctx = {
+          signal,
+          time,
+          log: (e) => log({ source: s.name, id, ...e }),
+          cached: (key, ttl, fn) => cached(`${s.name}:${key}`, orEmpty(TTL[ttl]), fn),
+        };
+        return Promise.race([sourceStreams(s, title, id, cfg, ctx, base), deadline]).catch((e) => (ctx.log({ msg: 'source failed', error: String(e) }), []));
+      }),
+    );
+    const list = per.flat();
+    const counts = Object.fromEntries(chosen.map((s, i) => [s.name, per[i].length]));
+    log({ msg: 'stream', id, streams: list.length, sources: counts, ms: { tmdb: 0, search: 0, links: 0, extract: 0, ...ms, total: Date.now() - started } });
+    return list;
   }
 
   const ownBase = (req: IncomingMessage) => `${String(req.headers['x-forwarded-proto'] ?? 'http').split(',')[0].trim()}://${req.headers.host}`;
@@ -198,7 +207,11 @@ export function createApp(deps: Deps) {
 
   function configure(req: IncomingMessage, url: URL) {
     const chosen = url.searchParams.getAll('sources');
-    const manifest = chosen.length ? `${publicBase(req)}/${encryptConfig({ sources: chosen }, env.SECRET_KEY)}/manifest.json` : '';
+    // only the form names hostings; a link with sources only (no form) keeps every hosting on
+    const shown = [...DIRECT_HOSTS, ...(env.MEDIAFLOW_URL ? MEDIAFLOW_HOSTS : [])];
+    const on = url.searchParams.getAll('hosts');
+    const hostsOff = url.searchParams.has('submitted') ? shown.filter((h) => !on.includes(h)) : [];
+    const manifest = chosen.length ? `${publicBase(req)}/${encryptConfig({ sources: chosen, hostsOff }, env.SECRET_KEY)}/manifest.json` : '';
     const lang = pickLang(url.searchParams.get('lang'), req.headers['accept-language']);
     return configurePage({ lang, url, mediaflow: Boolean(env.MEDIAFLOW_URL), manifest });
   }
@@ -233,7 +246,7 @@ export function createApp(deps: Deps) {
     const cfg = decryptConfig(m[1], env.SECRET_KEY);
     if (!cfg) return send(400, { error: 'Invalid or corrupted config in the URL. Generate a new one at /configure.' });
     if (m[2] === 'manifest.json') return send(200, manifest(publicBase(req)));
-    return send(200, { streams: await streams(m[3], decodeURIComponent(m[4]), cfg.sources, publicBase(req)) });
+    return send(200, { streams: await streams(m[3], decodeURIComponent(m[4]), cfg, publicBase(req)) });
   }
 
   return (req: IncomingMessage, res: ServerResponse) => {

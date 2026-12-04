@@ -1,0 +1,17 @@
+import type { Title } from './tmdb.ts';
+
+/** One link to a hosting embed; `service` is the source name. */
+export type Link = { embedUrl: string; hosting: string; version: string; quality: string; service: string };
+
+/** What the app hands a source: cache keys and log entries are already scoped to the source and the request. */
+export type Ctx = {
+  signal: AbortSignal;
+  log: (entry: Record<string, unknown>) => void;
+  /** `page`: long TTL (page URLs rarely move), `links`: short TTL; empty results always get the short empty TTL. */
+  cached: <T>(key: string, ttl: 'page' | 'links', fn: () => Promise<T>) => Promise<T>;
+  /** Adds the run time of `fn` to the request's stage timings. */
+  time: <T>(stage: string, fn: () => Promise<T>) => Promise<T>;
+};
+
+/** A site with links (spec PLS-1, Q6): TMDB title (+ season and episode for series) → links. */
+export type Source = { name: string; links: (q: { title: Title; season?: number; episode?: number }, ctx: Ctx) => Promise<Link[]> };
