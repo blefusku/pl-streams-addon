@@ -41,7 +41,7 @@ export async function extract(o: Opts, l: Link, signal?: AbortSignal): Promise<s
     await probe.body?.cancel();
     if (!probe.ok) throw new Error(`MediaFlow probe ${probe.status}`);
   }
-  return new URL(out.pathname + out.search, o.publicUrl).href;
+  return o.publicUrl.replace(/\/$/, '') + out.pathname + out.search; // concatenated: publicUrl may carry a subpath (/mf)
 }
 
 /** Lazy mode: the player hits MediaFlow, which extracts on play and redirects to the stream. */

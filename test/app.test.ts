@@ -548,3 +548,12 @@ test('a direct stream URL that answers 404 (deleted file, API still gives a URL)
   const errors = s.logs.filter((l) => (l as { msg?: string }).msg === 'extract failed').map((l) => (l as { error: string }).error);
   assert.ok(errors.some((e) => /vidara\.to: stream 404/.test(e)), errors.join());
 });
+
+test('MEDIAFLOW_PUBLIC_URL with a subpath (reverse proxy) keeps the subpath in player URLs', async () => {
+  const s = await start(web(), { env: { ...solvedEnv(), MEDIAFLOW_PUBLIC_URL: 'https://addon.example/mf' } });
+  const list = await streams(s, 'tt1375666');
+  const voe = await target(list.find((x) => x.description.includes('voe.sx'))!.url);
+  assert.equal(voe.origin + voe.pathname, 'https://addon.example/mf/proxy/hls/manifest.m3u8');
+  const dood = await target(list.find((x) => x.description.includes('doodstream'))!.url);
+  assert.equal(dood.origin + dood.pathname, 'https://addon.example/mf/proxy/stream');
+});
