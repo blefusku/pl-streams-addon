@@ -825,6 +825,7 @@ test('AI versions (lektor, subtitles, dubbing) are dropped before extraction unl
 const serialeVip: Route = (u, init) => {
   if (u.hostname === 'seriale.vip' && u.searchParams.get('do') === 'search') return html(fx('serialevip/search-diuna-titleonly.html'));
   if (u.hostname === 'seriale.vip' && u.searchParams.get('news_id') === '1448') return json(fx('serialevip/playlist-1448-diuna.json'));
+  if (u.href === 'https://seriale.vip/films/1448-diuna-2021.html') return html(fx('serialevip/title-diuna-2021.html'));
   if (u.href === 'https://fsst.online/embed/1010570/') return html(fx('direct/kvs-embed-fsst-1010570.html')); // fake fetch: no redirect hop
   if (u.pathname.includes('/get_file/')) {
     assert.equal(new Headers(init.headers).get('range'), 'bytes=0-0', 'probe asks for one byte, no full download');
@@ -844,6 +845,23 @@ test('seriale.vip is a default source: KVS mp4 with the quality from the embed l
     'mp4 handed out as is, no HLS hint',
   );
   assert.ok(s.calls.some((c) => c.href === 'https://vidara.to/api/stream'), 'vidara.so filecode resolved on vidara.to');
+});
+
+test('seriale.vip title page quality wins over the KVS label: CAM (opted in) is CAM in labels and filename, 1080p beats the 720p label', async () => {
+  const withPage = (body: string): Route => (u, init) => (u.pathname === '/films/1448-diuna-2021.html' ? html(body) : serialeVip(u, init));
+  const cam = await start(web(withPage(fx('serialevip/title-the-odyssey-2026.html'))), { env: noMediaflowEnv() });
+  assert.deepEqual(await streams(cam, 'tt1160419', 'movie', ['serialevip']), [], 'CAM dropped without the opt-in');
+  const list = await streams(cam, 'tt1160419', 'movie', ['serialevip'], '&cam=1');
+  assert.deepEqual(list.map((x) => [x.name, x.description]), [
+    ['PL Streams\nCAM', 'Lektor PL · CAM · seriale.vip · fsst.online'],
+    ['PL Streams\nCAM', 'Lektor PL · CAM · seriale.vip · vidara.so'],
+  ]);
+  assert.equal(list[0].behaviorHints.filename, 'Dune.2021.CAM.PL.LEKTOR-serialevip.mp4');
+  const fhd = await start(web(withPage(fx('serialevip/title-diuna-2021.html').replace('<div>HD</div>', '<div>1080p</div>'))), { env: noMediaflowEnv() });
+  assert.deepEqual((await streams(fhd, 'tt1160419', 'movie', ['serialevip'])).map((x) => x.description), [
+    'Lektor PL · 1080p · seriale.vip · fsst.online',
+    'Lektor PL · 1080p · seriale.vip · vidara.so',
+  ]);
 });
 
 // ---- review fixes: /stream per source, TMDB type preference, qualities ----

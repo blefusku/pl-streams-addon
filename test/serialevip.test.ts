@@ -15,7 +15,7 @@ const TITLEONLY: Record<string, string> = {
   Incepcja: 'search-incepcja-titleonly', 'See How They Run': 'search-see-how-they-run-titleonly',
 };
 const PLAIN: Record<string, string> = { 'The Witcher': 'search-the-witcher', Inception: 'search-inception' };
-const PAGES: Record<string, string> = { '/films/57966-see-how-they-run-2022-online.html': 'title-patrz-jak-kreca-2022' };
+const PAGES: Record<string, string> = { '/films/57966-see-how-they-run-2022-online.html': 'title-patrz-jak-kreca-2022', '/films/1448-diuna-2021.html': 'title-diuna-2021' };
 const PLAYLISTS: Record<string, string> = {
   1448: 'playlist-1448-diuna', 57966: 'playlist-57966-patrz-jak-kreca', 1804: 'playlist-1804-pewnego-razu-w-hollywood',
   30078: 'playlist-30078-wiedzmin', 31633: 'playlist-31633-handmaids-tale', 31643: 'playlist-31643-scream-7-lektor-ai',
@@ -69,6 +69,7 @@ test('movie: PL title-only search, card picked by the TMDB id in the poster, fss
   assert.deepEqual(s.calls, [
     '/index.php?do=search&subaction=search&full_search=1&titleonly=3&story=Diuna',
     '/engine/ajax/controller.php?mod=playlists&news_id=1448&xfield=pl',
+    '/films/1448-diuna-2021.html',
   ]);
 });
 
@@ -147,7 +148,7 @@ test('episode: the series card is matched by TMDB tv id, a same-name film card i
 test('episode missing in the playlist: empty list, logged', async () => {
   const { c, logs } = ctx();
   assert.deepEqual(await serialevip(site().fetch).links(series('Wiedźmin', 'The Witcher', 2019, 71912, 9, 1), c), []);
-  assert.deepEqual(logs, [{ msg: 'serialevip: no such episode', news_id: 30078, season: 9, episode: 1 }]);
+  assert.deepEqual(logs.filter((l) => l.msg !== 'serialevip: title page failed'), [{ msg: 'serialevip: no such episode', news_id: 30078, season: 9, episode: 1 }]); // no recorded Wiedźmin page
 });
 
 // ---- KVS extractor (fsst.online, secvideo1.online) ----
@@ -211,6 +212,19 @@ test('version label CAM or TS: quality `cam`, so the app drops the link', async 
     'https://fsst.online/embed/2/ PL cam',
     'https://fsst.online/embed/3/ Lektor PL ',
   ]);
+});
+
+test('title page quality: CAM/Kino or TS makes every link `cam`, a resolution is the link quality, `HD` or no page leaves it unset', async () => {
+  const diuna = fx('serialevip/title-diuna-2021.html');
+  const quality = async (page: Response | undefined) => {
+    const s = site((u) => (u.pathname === '/films/1448-diuna-2021.html' ? page : undefined));
+    return (await serialevip(s.fetch).links(movie('Diuna', 'Dune', 2021, 'tt1160419', 438631), ctx().c)).map((l) => l.quality);
+  };
+  assert.deepEqual(await quality(html(fx('serialevip/title-the-odyssey-2026.html'))), ['cam', 'cam']);
+  assert.deepEqual(await quality(html(diuna.replace('<div>HD</div>', '<div>HDTS</div>'))), ['cam', 'cam']);
+  assert.deepEqual(await quality(html(diuna.replace('<div>HD</div>', '<div>1080p</div>'))), ['1080p', '1080p']);
+  assert.deepEqual(await quality(undefined), ['', ''], 'recorded Diuna page: HD');
+  assert.deepEqual(await quality(html('not found', 404)), ['', ''], 'a failed title page does not cost the links');
 });
 
 test('a posterless card with no year in its slug still gets its title page checked', async () => {

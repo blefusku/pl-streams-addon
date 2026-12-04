@@ -8,6 +8,7 @@ const BASE = 'https://seriale.vip';
 const MAX_PAGE_CANDIDATES = 3;
 /** Playlist version labels (lowercase, `[Źródło N]` cut) → addon version; the rest (and no label) is `PL`. */
 const VERSIONS: Record<string, string> = { lektor: 'Lektor PL', 'lektor-ai': 'Lektor PL AI', dubbing: 'Dubbing PL', napisy: 'Napisy PL' };
+const newsIdOf = (url: string) => Number(url.match(/\/(\d+)-[^/]*\.html$/)?.[1]) || 0;
 const decode = (s: string) => s.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&amp;/g, '&');
 
 /** DLE full-text search; `titleonly=3` matches the PL title only (precise, but blind to original titles). */
@@ -24,7 +25,7 @@ function parseCards(html: string) {
       const url = card.match(/href="([^"]+)"/)?.[1] ?? '';
       return {
         url,
-        newsId: Number(url.match(/\/(\d+)-[^/]*\.html$/)?.[1]) || 0,
+        newsId: newsIdOf(url),
         year: Number(url.match(/-(\d{4})(?:-online)?\.html$/)?.[1]) || 0,
         type: /poster__series|<span>Serial</.test(card) ? 'series' : 'movie',
         tmdb: Number(card.match(/<img src="[^"]*\/(\d+)_poster_/)?.[1]) || 0,
@@ -33,26 +34,26 @@ function parseCards(html: string) {
 }
 
 /**
- * news_id of a TMDB title: PL title-only search, then the original title in full text (one page each, newest first).
+ * Title page URL of a TMDB title: PL title-only search, then the original title in full text (one page each, newest first).
  * A card of the same type with the TMDB id in its poster wins; cards without an id are checked on their title page
- * (`Original:` title and year ±1; a missing year passes). 0 when nothing matches.
+ * (`Original:` title and year ±1; a missing year passes). '' when nothing matches.
  */
-export async function findNewsId(get: (url: string) => Promise<string>, t: Title): Promise<number> {
+export async function findPage(get: (url: string) => Promise<string>, t: Title): Promise<string> {
   const near = (y: number) => !t.year || !y || Math.abs(y - t.year) <= 1;
   const names = [t.title, t.original].map(norm);
   for (const [q, titleonly] of [[t.title, true], [t.original, false]] as const) {
     const cards = parseCards(await get(searchUrl(q, titleonly))).filter((c) => c.type === t.type && c.newsId);
     const hit = cards.find((c) => c.tmdb === t.tmdb);
-    if (hit) return hit.newsId;
+    if (hit) return hit.url;
     const candidates = cards.filter((c) => !c.tmdb && near(c.year)).slice(0, MAX_PAGE_CANDIDATES);
     const pages = await Promise.all(candidates.map((c) => get(c.url)));
     const match = candidates.find((_, i) => {
       const original = decode(pages[i].match(/pmovie__original-title">Original:\s*([^<]*)/)?.[1] ?? '');
       return names.includes(norm(original)) && near(Number(pages[i].match(/pmovie__year">\((\d{4})\)/)?.[1]) || 0);
     });
-    if (match) return match.newsId;
+    if (match) return match.url;
   }
-  return 0;
+  return '';
 }
 
 /**
@@ -87,18 +88,26 @@ export function serialevip(f: typeof fetch): Source {
   return {
     name: 'serialevip',
     async links({ title, season, episode }, { signal, log, cached, time }) {
-      const id = await cached(`page:${title.imdb}`, 'page', async () => {
-        const found = await time('search', () => findNewsId((url) => get(url, signal), title));
+      const page = await cached(`page:${title.imdb}`, 'page', async () => {
+        const found = await time('search', () => findPage((url) => get(url, signal), title));
         if (!found) log({ msg: 'serialevip: no match', title: title.title, original: title.original, year: title.year });
         return found;
       });
+      const id = newsIdOf(page);
       if (!id) return [];
-      // one playlist holds every episode: cached per title, parsed per request
-      const tree = await cached(`links:${id}`, 'links', async () => {
-        const body = await time('links', () => get(`${BASE}/engine/ajax/controller.php?mod=playlists&news_id=${id}&xfield=pl`, signal));
-        return String(JSON.parse(body).response ?? '');
-      });
-      const links = parsePlaylist(tree, season, episode);
+      // one playlist holds every episode: cached per title, parsed per request; the title page states the release quality
+      const [tree, quality] = await Promise.all([
+        cached(`links:${id}`, 'links', async () => {
+          const body = await time('links', () => get(`${BASE}/engine/ajax/controller.php?mod=playlists&news_id=${id}&xfield=pl`, signal));
+          return String(JSON.parse(body).response ?? '');
+        }),
+        cached(`quality:${id}`, 'links', async () => decode((await get(page, signal)).match(/pmovie__quality[^>]*>[^<]*<div>([^<]*)/)?.[1] ?? '').trim()).catch(
+          (e) => (log({ msg: 'serialevip: title page failed', page, error: String(e) }), ''),
+        ),
+      ]);
+      // owner: a concrete page quality (CAM/TS/Kino, 720p…) beats the KVS file label; `HD` says nothing
+      const pageQuality = /cam|ts|kino/i.test(quality) ? 'cam' : (quality.match(/\d{3,4}p/i)?.[0].toLowerCase() ?? '');
+      const links = parsePlaylist(tree, season, episode).map((l) => (pageQuality && l.quality !== 'cam' ? { ...l, quality: pageQuality } : l));
       if (!links.length) log(season === undefined ? { msg: 'serialevip: empty playlist', news_id: id } : { msg: 'serialevip: no such episode', news_id: id, season, episode });
       return links;
     },

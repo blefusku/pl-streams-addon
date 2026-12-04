@@ -112,6 +112,8 @@ adds `&full_search=1&titleonly=3`. Playlist: `GET /engine/ajax/controller.php?mo
 | `search-the-witcher.html` | full text `story=The Witcher` | the same 4 cards as `Wiedźmin` (full text covers the original title) |
 | `search-inception.html` | full text `story=Inception` | no results |
 | `title-patrz-jak-kreca-2022.html` | `GET /films/57966-see-how-they-run-2022-online.html` | `Original:See How They Run`, year `(2022) , / 1h 38m- Minut`, no TMDB id on the page |
+| `title-the-odyssey-2026.html` | `GET /films/5732-the-odyssey-2026.html` | quality `jakości:<div>CAM/Kino</div>` (cinema recording; the KVS file is labelled `[1080p]`) |
+| `title-diuna-2021.html` | `GET /films/1448-diuna-2021.html` | quality `jakości:<div>HD</div>` (vague: the KVS label stays) |
 | `playlist-1448-diuna.json` | news_id=1448 | movie: `Stream-VIP` › fsst.online `LEKTOR`, `Stream-Vidara` › vidara.so `LEKTOR` |
 | `playlist-57966-patrz-jak-kreca.json` | news_id=57966 | movie, one fsst.online link |
 | `playlist-1804-pewnego-razu-w-hollywood.json` | news_id=1804 | `LEKTOR` and `LEKTOR [Źródło 2]` under Stream-Vidara |

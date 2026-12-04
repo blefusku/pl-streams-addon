@@ -76,7 +76,7 @@ function releaseName(t: Title, service: string, version: string, quality: string
   const [, season, episode] = id.split(':');
   const title = dots(t.original) || dots(t.title);
   const when = season ? `S${pad(season)}E${pad(episode)}` : t.year || '';
-  return [title, when, `${quality}.WEB-DL`, release(version)].filter(Boolean).join('.') + `-${service}.mp4`;
+  return [title, when, quality === 'CAM' ? 'CAM' : `${quality}.WEB-DL`, release(version)].filter(Boolean).join('.') + `-${service}.mp4`;
 }
 
 function toStream(t: Title, id: string, l: Link, url: string) {
@@ -183,7 +183,8 @@ export function createApp(deps: Deps) {
     return usable.flatMap((l, i) => {
       const r = urls[i];
       if (!r) return [];
-      return typeof r === 'string' ? [play(l, r)] : [play({ ...l, quality: r.quality }, r.url)]; // KVS: quality only in the embed
+      // KVS: the embed labels the file; a quality the site states (seriale.vip title page: CAM, 1080p) wins
+      return typeof r === 'string' ? [play(l, r)] : [play({ ...l, quality: l.quality || r.quality }, r.url)];
     });
   }
 
