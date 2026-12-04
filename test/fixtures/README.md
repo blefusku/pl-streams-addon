@@ -65,6 +65,9 @@ Recorded on 2026-12-04 with plain `fetch` (no cookies, desktop Chrome User-Agent
 | `savefiles-dl-200.html` | `POST https://savefiles.com/dl` form `op=embed&file_code={code}&auto=1&referer=` | player page with `sources: [{file:"…/master.m3u8?…"}]` |
 | `vidara-stream-200.json` | `POST https://vidara.to/api/stream` JSON `{"filecode":"{code}","device":"web","codecs":{}}` | `streaming_url` (HLS master) |
 | `vidneo-embed-200.html` | `GET https://vidneo.cc/e/7urSq3rR2zH` (Kulawe konie S01E01) | Next.js player page; RSC payload has `\"src\":\"/hls/{id}/master.m3u8\"` |
+| `kvs-embed-fsst-1010570.html` | `GET https://fsst.online/embed/1010570/` (seriale.vip, Diuna 2021), 301 → `https://incvideo1.online/embed/1010570/` | KVS player, 4 identical `new Playerjs({… file:"[360p]…,[720p]…"})` blocks; `get_file` URLs |
+| `kvs-embed-fsst-1084779-nolabel.html` | `GET https://fsst.online/embed/1084779/` (Patrz jak kręcą), 301 → incvideo1.online | `file:` is one URL without a `[label]` (`…_360p.mp4/`) |
+| `kvs-embed-secvideo1-1099721.html` | `GET https://secvideo1.online/embed/1099721/` (The Handmaid's Tale S01E01), 200 without a redirect | `[360p]`, `[720p]`, `[1080p]` (the 1080p file has no suffix: `{id}.mp4`) |
 
 ## obejrzyj/
 
@@ -88,3 +91,30 @@ No cookies or IPs in the bodies.
 | `episode-404.json` | `GET /api/v1/titles/55145/seasons/1/episodes/99?loader=episodePage` | HTTP 404 `No query results for model [App\Models\Episode].` |
 
 Without `Referer` the title API answers 401 `{"message":""}`.
+
+## serialevip/
+
+Recorded on 2026-12-04 from this Mac with curl (desktop Chrome User-Agent, no cookies; the site answers plain 200, no challenge).
+Search and title pages are trimmed to the `#dle-content` block (search: up to `</main>`; title page: `<h1>` to the
+`playlists-ajax` div). Search URL: `GET https://seriale.vip/index.php?do=search&subaction=search&story={q}`, title-only mode
+adds `&full_search=1&titleonly=3`. Playlist: `GET /engine/ajax/controller.php?mod=playlists&news_id={id}&xfield=pl`.
+
+| File | Request | What it shows |
+|---|---|---|
+| `search-diuna-titleonly.html` | title-only `story=Diuna` | 3 film cards; Diuna 2021 has poster `438631_poster_*.jpg` (TMDB movie id), news_id 1448 |
+| `search-patrz-jak-kreca-titleonly.html` | title-only `story=Patrz jak kręcą` | 1 card with a hotlinked `image.tmdb.org` poster: no TMDB id |
+| `search-pewnego-razu-titleonly.html` | title-only `story=Pewnego razu… w Hollywood` (U+2026, as TMDB spells it) | 1 card, news_id 1804 |
+| `search-wiedzmin-titleonly.html` | title-only `story=Wiedźmin` | 4 cards: 2 `/animation/` (no type label), 1 film, the series `30078` (poster `71912` = TMDB tv id, label `Serial`) |
+| `search-opowiesc-podrecznej-titleonly.html` | title-only `story=Opowieść podręcznej` | the series (31633, tv 69478) and a 1990 film of the same name |
+| `search-incepcja-titleonly.html` | title-only `story=Incepcja` | no results (title not on the site) |
+| `search-see-how-they-run-titleonly.html` | title-only `story=See How They Run` | no results: title-only mode does not search original titles |
+| `search-the-witcher.html` | full text `story=The Witcher` | the same 4 cards as `Wiedźmin` (full text covers the original title) |
+| `search-inception.html` | full text `story=Inception` | no results |
+| `title-patrz-jak-kreca-2022.html` | `GET /films/57966-see-how-they-run-2022-online.html` | `Original:See How They Run`, year `(2022) , / 1h 38m- Minut`, no TMDB id on the page |
+| `playlist-1448-diuna.json` | news_id=1448 | movie: `Stream-VIP` › fsst.online `LEKTOR`, `Stream-Vidara` › vidara.so `LEKTOR` |
+| `playlist-57966-patrz-jak-kreca.json` | news_id=57966 | movie, one fsst.online link |
+| `playlist-1804-pewnego-razu-w-hollywood.json` | news_id=1804 | `LEKTOR` and `LEKTOR [Źródło 2]` under Stream-Vidara |
+| `playlist-31643-scream-7-lektor-ai.json` | news_id=31643 | `LEKTOR-AI` and `Napisy` |
+| `playlist-1189-kapitan-ameryka-2xdubbing.json` | news_id=1189 | `Dubbing` twice under one source |
+| `playlist-30078-wiedzmin.json` | news_id=30078 | series with mixed depth: `N Sezon` › strmup.to episodes, and `Stream-VEEV` › `LEKTOR` › `Sezon N` › veev.to episodes |
+| `playlist-31633-handmaids-tale.json` | news_id=31633 | series: `Stream-Vip` › `LEKTOR` › `Sezon 1..6` › secvideo1.online episodes |

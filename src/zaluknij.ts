@@ -4,7 +4,7 @@ import type { Link, Source } from './source.ts';
 const BASE = 'https://zaluknij.cc';
 /** Same-name series whose pages are fetched to read the year. */
 const MAX_SERIES_CANDIDATES = 5;
-const norm = (s: string) => s.toLowerCase().replace(/ł/g, 'l').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+export const norm = (s: string) => s.toLowerCase().replace(/ł/g, 'l').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 const text = (s: string) => s.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 
 /** Search tiles: `<a href=".../film/{slug}-{year}" title="PL / Original" class="clearfix item">`; series URLs `/serial-online/{id}/{slug}` carry no year. */

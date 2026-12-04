@@ -601,7 +601,7 @@ test('configure page without MediaFlow: only direct hostings work', async () => 
   const { base } = await start(undefined, { env: noMf });
   const html = await page(base, '?lang=en');
   assert.match(html, /MediaFlow: none/);
-  assert.match(html, /Only direct hostings will work: savefiles\.com, vidara\.to, vidneo\.cc\./);
+  assert.match(html, /Only direct hostings will work: savefiles\.com, vidara\.to, vidneo\.cc, fsst\.online, secvideo1\.online, vidara\.so\./);
   assert.match(html, /voe\.sx<\/td><td>via MediaFlow<\/td><td><span class="no">needs MediaFlow/);
   assert.match(html, /vidara\.to<\/td><td>direct<\/td><td><span class="ok">works/);
   assert.match(await page(base, '?lang=pl'), /MediaFlow: brak/);
@@ -750,4 +750,28 @@ test('CAM links (obejrzyj `cam`, zaluknij `niska`) are dropped before extraction
   assert.deepEqual((await streams(s, 'tt1375666', 'movie', ['obejrzyj'])).map((x) => x.description), ['Lektor PL · 1080p · obejrzyj.to · vidneo.cc']);
   assert.ok(!s.calls.some((c) => c.pathname === '/e/b' || c.hostname === 'vidara.to'), 'no extraction for CAM links');
   assert.ok(s.logs.some((l) => (l as { msg?: string; count?: number }).msg === 'CAM links dropped' && (l as { count: number }).count === 2));
+});
+
+// ---- PLS-11: seriale.vip, KVS ----
+
+/** Recorded seriale.vip (Diuna 2021) and its KVS embed; fsst.online 301s to incvideo1.online. */
+const serialeVip: Route = (u) => {
+  if (u.hostname === 'seriale.vip' && u.searchParams.get('do') === 'search') return html(fx('serialevip/search-diuna-titleonly.html'));
+  if (u.hostname === 'seriale.vip' && u.searchParams.get('news_id') === '1448') return json(fx('serialevip/playlist-1448-diuna.json'));
+  if (u.href === 'https://fsst.online/embed/1010570/') return html(fx('direct/kvs-embed-fsst-1010570.html')); // fake fetch: no redirect hop
+  if (u.pathname.includes('/get_file/')) return new Response('', { status: 200, headers: { 'content-type': 'video/mp4' } });
+};
+
+test('seriale.vip is a default source: KVS mp4 with the quality from the embed label, vidara.so through the vidara API', async () => {
+  const s = await start(web(serialeVip), { env: noMediaflowEnv() });
+  assert.match(await page(s.base, '?lang=pl'), /value="serialevip" checked><b>seriale\.vip/);
+  const list = await streams(s, 'tt1160419', 'movie', ['serialevip']);
+  assert.deepEqual(list.map((x) => x.description), ['Lektor PL · 720p · seriale.vip · fsst.online', 'Lektor PL · SD · seriale.vip · vidara.so']);
+  assert.equal(list[0].behaviorHints.filename, 'Dune.2021.720p.WEB-DL.PL.LEKTOR-serialevip.mp4');
+  assert.equal(
+    (await target(list[0].url)).href,
+    'https://www.incvideo1.online/get_file/18/bdeb7ac87b961be5dd2289d33a0d22cb926894fe58/1010000/1010570/1010570_720p.mp4/',
+    'mp4 handed out as is, no HLS hint',
+  );
+  assert.ok(s.calls.some((c) => c.href === 'https://vidara.to/api/stream'), 'vidara.so filecode resolved on vidara.to');
 });

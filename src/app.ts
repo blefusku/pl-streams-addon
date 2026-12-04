@@ -4,9 +4,10 @@ import { cloudflareClient } from './cloudflare.ts';
 import { findTitle, type Title } from './tmdb.ts';
 import { zaluknij } from './zaluknij.ts';
 import { obejrzyj } from './obejrzyj.ts';
+import { serialevip } from './serialevip.ts';
 import type { Ctx, Link, Query, Source } from './source.ts';
 import { extract, extractorFor, lazyUrl } from './mediaflow.ts';
-import { directFor } from './direct.ts';
+import { directFor, type Resolved } from './direct.ts';
 import { configurePage, hostsOff, pickLang } from './configure.ts';
 import { readFileSync } from 'node:fs';
 
@@ -41,7 +42,7 @@ const manifest = (base: string) => ({
   id: 'pl.streams',
   version: '0.1.0',
   name: 'PL Streams',
-  description: 'Streams from Polish sites (zaluknij.cc, obejrzyj.to): direct hostings, more with MediaFlow Proxy',
+  description: 'Streams from Polish sites (zaluknij.cc, obejrzyj.to, seriale.vip): direct hostings, more with MediaFlow Proxy',
   resources: ['stream'],
   types: ['movie', 'series'],
   idPrefixes: ['tt'],
@@ -62,7 +63,7 @@ const RELEASE: Record<string, string> = {
   'Lektor PL': 'PL.LEKTOR', PL: 'PL', 'Dubbing PL': 'PL.DUBBING', 'Napisy PL': 'WERSJA.NAPISY', 'Lektor PL AI': 'PL.LEKTOR.AI', 'Napisy PL AI': 'WERSJA.NAPISY.AI',
 };
 const qualityOf = (l: Link) => QUALITIES[l.quality.toLowerCase()] ?? 'SD';
-const SITES: Record<string, string> = { zaluknij: 'zaluknij.cc', obejrzyj: 'obejrzyj.to' };
+const SITES: Record<string, string> = { zaluknij: 'zaluknij.cc', obejrzyj: 'obejrzyj.to', serialevip: 'seriale.vip' };
 const dots = (s: string) => s.replace(/ł/g, 'l').replace(/Ł/g, 'L').normalize('NFD').replace(/\p{M}/gu, '').replace(/[^A-Za-z0-9]+/g, '.').replace(/^\.|\.$/g, '');
 const pad = (n: string) => n.padStart(2, '0');
 
@@ -116,6 +117,7 @@ export function createApp(deps: Deps) {
   const sources = deps.sources ?? [
     zaluknij(cloudflareClient({ fetch: deps.fetch, byparrUrl: env.BYPARR_URL, dataDir: env.DATA_DIR, log, siteUrl: 'https://zaluknij.cc/' })),
     obejrzyj(deps.fetch),
+    serialevip(deps.fetch),
   ];
   const mf = {
     fetch: deps.fetch,
@@ -129,7 +131,7 @@ export function createApp(deps: Deps) {
   const noExtractor = new Map<string, number>();
   /** Direct wins over MediaFlow; MediaFlow only when configured. */
   const usableLink = (l: Link) => Boolean(directFor(l) || (env.MEDIAFLOW_URL && extractorFor(l)));
-  const resolve = (l: Link, signal: AbortSignal) =>
+  const resolve = (l: Link, signal: AbortSignal): Promise<Resolved> =>
     directFor(l)?.(deps.fetch, l.embedUrl, AbortSignal.any([signal, AbortSignal.timeout(mf.timeoutMs)])) ?? extract(mf, l, signal);
   const orEmpty = (long: number) => (v: unknown) => (v && (!Array.isArray(v) || v.length) ? long : TTL.empty);
 
@@ -159,7 +161,11 @@ export function createApp(deps: Deps) {
         ),
       ),
     );
-    return usable.flatMap((l, i) => (urls[i] ? [play(l, urls[i])] : []));
+    return usable.flatMap((l, i) => {
+      const r = urls[i];
+      if (!r) return [];
+      return typeof r === 'string' ? [play(l, r)] : [play({ ...l, quality: r.quality }, r.url)]; // KVS: quality only in the embed
+    });
   }
 
   async function streams(type: string, id: string, cfg: Config, base: string) {
