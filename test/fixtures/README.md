@@ -68,8 +68,8 @@ Recorded on 2026-12-04 with plain `fetch` (no cookies, desktop Chrome User-Agent
 
 ## obejrzyj/
 
-Recorded on 2026-12-04 from this Mac with curl: session from `GET https://obejrzyj.to/sanctum/csrf-cookie`, then headers
-`X-XSRF-TOKEN`, `Referer: https://obejrzyj.to/`, `Accept: application/json`. Trimmed by hand: `seo` and `credits` dropped,
+Recorded on 2026-12-04 from this Mac with curl, headers `Referer: https://obejrzyj.to/` and `Accept: application/json`
+(the recording also sent a Sanctum session; the API answers the same without one). Trimmed by hand: `seo` and `credits` dropped,
 and from `title` / `episode` also `images`, `keywords`, `genres`, `production_countries`, `primary_video`, `trailer_video`.
 No cookies or IPs in the bodies.
 
@@ -87,4 +87,4 @@ No cookies or IPs in the bodies.
 | `episode-55145-s01e01.json` | `GET /api/v1/titles/55145/seasons/1/episodes/1?loader=episodePage` | `episode.videos[]`: vidneo `lektor_pl_napisy_pl` and `lektor_pl_ai` |
 | `episode-404.json` | `GET /api/v1/titles/55145/seasons/1/episodes/99?loader=episodePage` | HTTP 404 `No query results for model [App\Models\Episode].` |
 
-Without `Referer` the title API answers 401 `{"message":""}`; on 2026-12-04 `Referer` alone (no cookies) was enough for 200.
+Without `Referer` the title API answers 401 `{"message":""}`.

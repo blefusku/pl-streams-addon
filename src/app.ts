@@ -61,6 +61,7 @@ const QUALITIES: Record<string, string> = { wysoka: '720p', 'średnia': '720p', 
 const RELEASE: Record<string, string> = {
   'Lektor PL': 'PL.LEKTOR', PL: 'PL', 'Dubbing PL': 'PL.DUBBING', 'Napisy PL': 'WERSJA.NAPISY', 'Lektor PL AI': 'PL.LEKTOR.AI', 'Napisy PL AI': 'WERSJA.NAPISY.AI',
 };
+const qualityOf = (l: Link) => QUALITIES[l.quality.toLowerCase()] ?? 'SD';
 const SITES: Record<string, string> = { zaluknij: 'zaluknij.cc', obejrzyj: 'obejrzyj.to' };
 const dots = (s: string) => s.replace(/ł/g, 'l').replace(/Ł/g, 'L').normalize('NFD').replace(/\p{M}/gu, '').replace(/[^A-Za-z0-9]+/g, '.').replace(/^\.|\.$/g, '');
 const pad = (n: string) => n.padStart(2, '0');
@@ -70,13 +71,12 @@ function releaseName(t: Title, service: string, version: string, quality: string
   const [, season, episode] = id.split(':');
   const title = dots(t.original) || dots(t.title);
   const when = season ? `S${pad(season)}E${pad(episode)}` : t.year || '';
-  const source = quality === 'CAM' ? 'CAM' : `${quality}.WEB-DL`;
-  return [title, when, source, RELEASE[version] ?? 'PL'].filter(Boolean).join('.') + `-${service}.mp4`;
+  return [title, when, `${quality}.WEB-DL`, RELEASE[version] ?? 'PL'].filter(Boolean).join('.') + `-${service}.mp4`;
 }
 
 function toStream(t: Title, id: string, l: Link, url: string) {
   const version = VERSIONS[l.version] ?? l.version;
-  const quality = QUALITIES[l.quality.toLowerCase()] ?? 'SD';
+  const quality = qualityOf(l);
   const source = `${SITES[l.service] ?? l.service} · ${l.hosting}`;
   return {
     name: `PL Streams\n${quality}`,
@@ -142,7 +142,9 @@ export function createApp(deps: Deps) {
     // AIOStreams' live check (path ends in .m3u8) misses it
     const hint = (url: string) => (new URL(url).pathname.endsWith('.m3u8') ? '.ism/manifest(format=m3u8-aapl)' : '');
     const play = (l: Link, url: string) => toStream(t, id, l, `${base}/play/${encrypt(url, env.SECRET_KEY)}${hint(url)}`);
-    const unique = [...new Map(links.map((l) => [l.embedUrl, l])).values()];
+    const all = [...new Map(links.map((l) => [l.embedUrl, l])).values()];
+    const unique = all.filter((l) => qualityOf(l) !== 'CAM'); // owner: CAM quality is too poor to offer
+    if (unique.length < all.length) ctx.log({ msg: 'CAM links dropped', count: all.length - unique.length });
     const skipped = unique.filter((l) => !usableLink(l)).map((l) => l.hosting);
     for (const h of skipped) noExtractor.set(h, (noExtractor.get(h) ?? 0) + 1);
     if (skipped.length) ctx.log({ msg: 'no extractor, skipped', hostings: skipped, counts: Object.fromEntries(noExtractor) });

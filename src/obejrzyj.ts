@@ -1,46 +1,20 @@
 import type { Link, Source } from './source.ts';
 
 const BASE = 'https://obejrzyj.to';
-/** Cookies live 2 h (Max-Age=7200); renew a bit earlier. */
-const SESSION_MS = 110 * 60_000;
 /** `language_type` → addon version; `_ai` = AI lektor / AI subtitles; `cam` carries no language. */
 const VERSIONS: Record<string, string> = {
   lektor_pl_napisy_pl: 'Lektor PL', lektor_pl: 'Lektor PL', dubbing_pl: 'Dubbing PL', napisy_pl: 'Napisy PL', pl: 'PL',
   lektor_pl_ai: 'Lektor PL AI', napisy_pl_ai: 'Napisy PL AI', cam: 'PL',
 };
 
-type Session = { cookie: string; xsrf: string };
 type Video = { src: string; quality: string | null; language_type: string | null };
 
-/** obejrzyj.to (Vebto MTDb): JSON API behind a Laravel Sanctum session, searched by title, matched by `imdb_id`. */
+/** obejrzyj.to (Vebto MTDb): JSON API searched by title, matched by `imdb_id`. */
 export function obejrzyj(f: typeof fetch): Source {
-  let session: Promise<Session> | null = null;
-  let expires = 0;
-
-  async function open(): Promise<Session> {
-    const res = await f(`${BASE}/sanctum/csrf-cookie`, { signal: AbortSignal.timeout(5000) });
-    const cookies = res.headers.getSetCookie().map((c) => c.split(';')[0]);
-    const xsrf = cookies.find((c) => c.startsWith('XSRF-TOKEN='));
-    if (!res.ok || !xsrf) throw new Error(`obejrzyj: no session (HTTP ${res.status})`);
-    return { cookie: cookies.join('; '), xsrf: decodeURIComponent(xsrf.slice('XSRF-TOKEN='.length)) };
-  }
-
-  /** GET an API path; null on 404. An expired session (419/401) gets one new session and one retry. */
-  async function api(path: string, signal: AbortSignal, retried = false): Promise<any> {
-    if (!session || expires <= Date.now()) {
-      session = open();
-      expires = Date.now() + SESSION_MS;
-      session.catch(() => (session = null));
-    }
-    const used = session;
-    const { cookie, xsrf } = await used;
-    const headers = { cookie, 'x-xsrf-token': xsrf, referer: `${BASE}/`, accept: 'application/json' };
+  /** GET an API path; null on 404. `Referer` alone opens the API (no Sanctum session needed, checked 2026-12-04); without it: 401. */
+  async function api(path: string, signal: AbortSignal): Promise<any> {
+    const headers = { referer: `${BASE}/`, accept: 'application/json' };
     const res = await f(`${BASE}/api/v1/${path}`, { headers, signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]) });
-    if ((res.status === 419 || res.status === 401) && !retried) {
-      await res.body?.cancel();
-      if (session === used) session = null; // parallel requests share one renewal
-      return api(path, signal, true);
-    }
     if (res.status === 404) return (await res.body?.cancel(), null);
     if (!res.ok) throw new Error(`obejrzyj ${path}: HTTP ${res.status}`);
     return res.json();

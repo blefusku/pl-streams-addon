@@ -17,23 +17,16 @@ const TITLES: Record<string, string> = {
   '/api/v1/titles/55145/seasons/1/episodes/1': 'episode-55145-s01e01',
 };
 
-/** Recorded obejrzyj.to: `/sanctum/csrf-cookie` opens session n, the API answers only with session headers. */
+/** Recorded obejrzyj.to: the API answers 401 without `Referer` (no session needed, checked 2026-12-04). */
 function site(override: (url: URL) => Response | undefined = () => undefined) {
   const calls: string[] = [];
-  let sessions = 0;
   const f = async (input: string | URL | Request, init: RequestInit = {}) => {
     const url = new URL(String(input));
     calls.push(url.pathname + url.search);
-    if (url.pathname === '/sanctum/csrf-cookie') {
-      sessions++;
-      const headers = new Headers([['set-cookie', `XSRF-TOKEN=x${sessions}%3D; expires=Fri, 04 Dec 2026 11:01:55 GMT; Max-Age=7200; path=/; secure; samesite=lax`], ['set-cookie', `obejrzyjto_session=s${sessions}; path=/; httponly`]]);
-      return new Response(null, { status: 204, headers });
-    }
     const h = new Headers(init.headers);
-    assert.equal(h.get('referer'), 'https://obejrzyj.to/');
+    if (h.get('referer') !== 'https://obejrzyj.to/') return json('{"message":""}', 401);
     assert.equal(h.get('accept'), 'application/json');
-    assert.equal(h.get('x-xsrf-token'), `x${sessions}=`, 'XSRF header is the urldecoded cookie');
-    assert.equal(h.get('cookie'), `XSRF-TOKEN=x${sessions}%3D; obejrzyjto_session=s${sessions}`);
+    assert.equal(h.get('cookie'), null, 'no session');
     const o = override(url);
     if (o) return o;
     const q = url.pathname.match(/^\/api\/v1\/search\/(.+)$/)?.[1];
@@ -108,27 +101,8 @@ test('episode missing on the site (404): empty list, logged', async () => {
   assert.equal(logs[0].msg, 'obejrzyj: not found');
 });
 
-test('session is opened once and reused', async () => {
-  const s = site();
-  const src = obejrzyj(s.fetch);
-  await src.links(movie('Odyseja', 'The Odyssey', 2026, 'tt33764258'), ctx().c);
-  await src.links(movie('Diuna', 'Dune', 2021, 'tt1160419'), ctx().c);
-  assert.equal(s.calls.filter((p) => p === '/sanctum/csrf-cookie').length, 1);
-});
-
-for (const status of [419, 401]) {
-  test(`expired session (${status}): one new session and one retry`, async () => {
-    let failed = 0;
-    const s = site((u) => (u.pathname === '/api/v1/titles/58039' && !failed++ ? json('{"message":"CSRF token mismatch."}', status) : undefined));
-    const links = await obejrzyj(s.fetch).links(movie('Odyseja', 'The Odyssey', 2026, 'tt33764258'), ctx().c);
-    assert.equal(links.length, 4);
-    assert.equal(s.calls.filter((p) => p === '/sanctum/csrf-cookie').length, 2);
-    assert.equal(s.calls.filter((p) => p.startsWith('/api/v1/titles/58039')).length, 2);
-  });
-}
-
-test('session still rejected after the retry: the error goes up, no loop', async () => {
+test('API refusal (401) is an error for the app to log, no retry', async () => {
   const s = site((u) => (u.pathname.startsWith('/api/v1/titles') ? json('{"message":""}', 401) : undefined));
   await assert.rejects(obejrzyj(s.fetch).links(movie('Odyseja', 'The Odyssey', 2026, 'tt33764258'), ctx().c), /401/);
-  assert.equal(s.calls.filter((p) => p === '/sanctum/csrf-cookie').length, 2);
+  assert.equal(s.calls.filter((p) => p.startsWith('/api/v1/titles')).length, 1);
 });

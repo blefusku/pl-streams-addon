@@ -146,9 +146,7 @@ function web(overrides: Route = () => undefined): Route {
       return json(fx('direct/vidara-stream-200.json'));
     }
     if (url.hostname === 'obejrzyj.to') {
-      if (url.pathname === '/sanctum/csrf-cookie')
-        return new Response(null, { status: 204, headers: [['set-cookie', 'XSRF-TOKEN=x%3D; path=/'], ['set-cookie', 'obejrzyjto_session=s; path=/']] });
-      if (h.get('x-xsrf-token') !== 'x=') return json('{"message":""}', 401);
+      if (h.get('referer') !== 'https://obejrzyj.to/') return json('{"message":""}', 401);
       if (url.pathname === '/api/v1/search/Diuna') return json(fx('obejrzyj/search-diuna.json'));
       if (url.pathname === '/api/v1/titles/57488') return json(fx('obejrzyj/title-57488-diuna.json'));
       return json(fx('obejrzyj/search-oppenheimer.json'));
@@ -710,20 +708,18 @@ test('configure: unchecked hostings go to the config as off; MediaFlow hostings 
 const vidneoLink = (code: string, version: string, quality: string): Link => ({ embedUrl: `https://vidneo.cc/e/${code}`, hosting: 'vidneo.cc', version, quality, service: 'obejrzyj' });
 
 test('vidneo: embed page → HLS master straight from vidneo; AI versions marked in description and filename', async () => {
-  const links = [vidneoLink('7urSq3rR2zH', 'Lektor PL', '1080p'), vidneoLink('PkuoiG6jqiv', 'Lektor PL AI', '4k'), vidneoLink('a', 'Napisy PL AI', '720p'), vidneoLink('b', 'PL', 'cam')];
+  const links = [vidneoLink('7urSq3rR2zH', 'Lektor PL', '1080p'), vidneoLink('PkuoiG6jqiv', 'Lektor PL AI', '4k'), vidneoLink('a', 'Napisy PL AI', '720p')];
   const s = await start(web(), { env: noMediaflowEnv(), sources: [source('obejrzyj', async () => links)] });
   const list = await streams(s, 'tt1375666', 'movie', ['obejrzyj']);
   assert.deepEqual(list.map((x) => x.description), [
     'Lektor PL · 1080p · obejrzyj.to · vidneo.cc',
     'Lektor PL AI · 2160p · obejrzyj.to · vidneo.cc',
     'Napisy PL AI · 720p · obejrzyj.to · vidneo.cc',
-    'PL · CAM · obejrzyj.to · vidneo.cc',
   ]);
   assert.deepEqual(list.map((x) => x.behaviorHints.filename), [
     'Inception.2010.1080p.WEB-DL.PL.LEKTOR-obejrzyj.mp4',
     'Inception.2010.2160p.WEB-DL.PL.LEKTOR.AI-obejrzyj.mp4',
     'Inception.2010.720p.WEB-DL.WERSJA.NAPISY.AI-obejrzyj.mp4',
-    'Inception.2010.CAM.PL-obejrzyj.mp4',
   ]);
   assert.equal((await target(list[0].url)).href, 'https://vidneo.cc/hls/cmwaqpnc40mknqj0i188h0ivi/master.m3u8');
   assert.ok(s.calls.some((c) => c.href === 'https://vidneo.cc/hls/cmwaqpnc40mknqj0i188h0ivi/master.m3u8'), 'playlist probed');
@@ -746,4 +742,12 @@ test('obejrzyj is a default source: configure checkbox, streams by imdb match, B
   const skipped = s.logs.find((l) => (l as { msg?: string }).msg === 'no extractor, skipped') as { source: string; hostings: string[] };
   assert.deepEqual([skipped.source, skipped.hostings], ['obejrzyj', ['streamlyplayero.online']]);
   assert.ok(!s.calls.some((c) => c.hostname === 'zaluknij.cc'), 'only the chosen source runs');
+});
+
+test('CAM links (obejrzyj `cam`, zaluknij `niska`) are dropped before extraction, logged', async () => {
+  const links = [vidneoLink('b', 'PL', 'cam'), { ...vidaraLink('zaluknij'), quality: 'niska' }, vidneoLink('7urSq3rR2zH', 'Lektor PL', '1080p')];
+  const s = await start(web(), { env: noMediaflowEnv(), sources: [source('obejrzyj', async () => links)] });
+  assert.deepEqual((await streams(s, 'tt1375666', 'movie', ['obejrzyj'])).map((x) => x.description), ['Lektor PL · 1080p · obejrzyj.to · vidneo.cc']);
+  assert.ok(!s.calls.some((c) => c.pathname === '/e/b' || c.hostname === 'vidara.to'), 'no extraction for CAM links');
+  assert.ok(s.logs.some((l) => (l as { msg?: string; count?: number }).msg === 'CAM links dropped' && (l as { count: number }).count === 2));
 });
