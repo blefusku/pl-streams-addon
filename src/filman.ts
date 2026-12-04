@@ -87,7 +87,9 @@ export function filman(opts: { fetch: typeof fetch; dataDir: string; secret: str
   const failedUntil = new Map<string, number>();
   const keyOf = (a: Account) => createHmac('sha256', opts.secret).update(`${a.login}\0${a.password}`).digest('hex').slice(0, 32);
 
-  async function login(a: Account, key: string, signal: AbortSignal): Promise<string> {
+  /** Own timeout, not the request's signal: waiting requests of the same account share this login. */
+  async function login(a: Account, key: string): Promise<string> {
+    const signal = AbortSignal.timeout(5000);
     if ((failedUntil.get(key) ?? 0) > Date.now()) throw new LoginError('login failed recently, not retrying yet');
     const form = await f(`${BASE}/logowanie`, { headers: { 'user-agent': UA }, signal });
     const csrf = (await form.text()).match(/name="_csrf" value="([^"]+)"/)?.[1];
@@ -104,15 +106,17 @@ export function filman(opts: { fetch: typeof fetch; dataDir: string; secret: str
     });
     await res.body?.cancel();
     const remember = cookieOf(res, 'BKD_REMEMBER');
-    if (res.status !== 302 || !remember) {
+    if (res.status === 200) {
+      // the form again: wrong login or password
       failedUntil.set(key, Date.now() + FAILED_LOGIN_MS);
-      throw new LoginError(`login failed (HTTP ${res.status}): wrong login or password?`);
+      throw new LoginError('login failed: wrong login or password?');
     }
+    if (res.status !== 302 || !remember) throw new Error(`filman: login answered HTTP ${res.status}`); // site trouble: try again next request
     return remember;
   }
 
   /** Cookie of the account; `stale` is the cookie the site just rejected: log in again, once for all waiting requests. */
-  async function session(a: Account, signal: AbortSignal, stale?: string): Promise<string> {
+  async function session(a: Account, stale?: string): Promise<string> {
     const key = keyOf(a);
     const file = join(opts.dataDir, `filman-${key}.cookie`);
     if (!jar.has(key))
@@ -123,7 +127,7 @@ export function filman(opts: { fetch: typeof fetch; dataDir: string; secret: str
     if (cookie && cookie !== stale) return cookie;
     let p = logins.get(key);
     if (!p) {
-      p = login(a, key, signal)
+      p = login(a, key)
         .then((c) => {
           jar.set(key, c);
           mkdirSync(opts.dataDir, { recursive: true });
@@ -138,12 +142,12 @@ export function filman(opts: { fetch: typeof fetch; dataDir: string; secret: str
 
   /** Content page with the account cookie; `302 /logowanie` (cookie expired) → one new login and one retry. */
   async function page(a: Account, url: string, signal: AbortSignal): Promise<string> {
-    let cookie = await session(a, signal);
+    let cookie = await session(a);
     for (let retry = false; ; retry = true) {
       const res = await f(url, { headers: { 'user-agent': UA, cookie }, redirect: 'manual', signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]) });
       if (res.status === 302 && res.headers.get('location')?.endsWith('/logowanie') && !retry) {
         await res.body?.cancel();
-        cookie = await session(a, signal, cookie);
+        cookie = await session(a, cookie);
         continue;
       }
       if (!res.ok) throw new Error(`GET ${url}: HTTP ${res.status}`);
@@ -159,7 +163,9 @@ export function filman(opts: { fetch: typeof fetch; dataDir: string; secret: str
     const res = await f(`${BASE}/link/token?link_id=${id}`, { headers: { 'user-agent': UA, 'x-requested-with': 'XMLHttpRequest' }, signal });
     const j = await res.json().catch(() => ({ error: 'not JSON (throttled?)' })); // live: an HTML page in quick bursts
     if (!j.ok) throw new Error(`link ${id}: HTTP ${res.status} ${j.error ?? ''}`);
-    const embed = await f(Buffer.from(j.url, 'base64').toString(), { headers: { 'user-agent': UA }, signal });
+    const embedUrl = Buffer.from(j.url, 'base64').toString();
+    if (new URL(embedUrl).hostname !== 'embed.tmp-url.pro') throw new Error(`link ${id}: unexpected embed host`); // no fetch of arbitrary URLs
+    const embed = await f(embedUrl, { headers: { 'user-agent': UA }, signal });
     return decodeEmbed(await embed.text());
   }
 
@@ -172,7 +178,7 @@ export function filman(opts: { fetch: typeof fetch; dataDir: string; secret: str
       }
       const get = (url: string) => page(account, url, signal);
       try {
-        await session(account, signal); // logs in before the shared cache: a wrong password never gets cached links
+        await session(account); // logs in before the shared cache: a wrong password never gets cached links
         const url = await cached(`page:${title.imdb}`, 'page', async () => {
           const found = await time('search', () => findPage(get, title));
           if (!found) log({ msg: 'filman: no match', title: title.title, original: title.original, year: title.year });
@@ -198,11 +204,14 @@ export function filman(opts: { fetch: typeof fetch; dataDir: string; secret: str
               try {
                 return [{ embedUrl: await hostingUrl(r.id, signal), hosting: r.hosting, version: r.version, quality: r.quality, service: 'filman' }];
               } catch (e) {
+                if (signal.aborted) throw e; // out of budget: no cut list in the cache
                 log({ msg: 'filman: link failed', hosting: r.hosting, error: String(e) });
                 return [];
               }
             }),
           );
+          // all failed (throttled, budget ran out): an error is not cached, the next request tries again
+          if (wanted.length && !links.flat().length) throw new Error(`filman: all ${wanted.length} links failed`);
           return links.flat();
         });
       } catch (e) {

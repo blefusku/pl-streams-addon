@@ -717,6 +717,10 @@ test('configure: filman.cc with login and password fields shown only when checke
   assert.doesNotMatch(res.match(/<a class="lang"[^>]*>/)![0], /filman_|testuser/, 'the language link carries no credentials');
   const token = res.match(/http:\/\/[^"<\s]+\/([^/]+)\/manifest\.json/)![1];
   assert.deepEqual(decryptConfig(token, 'test-secret')!.accounts, { filman: { login: 'testuser', password: PASSWORD } });
+  body.delete('filman_password');
+  const missing = await (await fetch(`${s.base}/configure`, { method: 'POST', body })).text();
+  assert.match(missing, /filman\.cc needs a login and password/);
+  assert.doesNotMatch(missing, /manifest\.json/, 'no manifest without the account');
 });
 
 test('config: accounts are validated; an old config has none', () => {
@@ -752,7 +756,7 @@ test('filman streams: labels with filman.cc and 720p; a dead savefiles link is d
 test('filman versions and qualities in stream labels: PL, Napisy_Tansl, 1080p', async () => {
   const link = (version: string, quality: string): Link => ({ ...vidaraLink('filman'), version, quality });
   const s = await start(web(), { env: solvedEnv(), sources: [source('filman', async () => [link('PL', '720p'), { ...link('Napisy_Tansl', '1080p'), embedUrl: 'https://vidara.to/e/abcdefghijklm' }])] });
-  const list = await streams(s, 'tt1375666', 'movie', ['filman']);
+  const list = (await (await fetch(`${s.base}/${filmanConfig()}/stream/movie/tt1375666.json`)).json()).streams as { description: string; behaviorHints: Record<string, unknown> }[];
   assert.deepEqual(list.map((x) => x.description), ['PL · 720p · filman.cc · vidara.to', 'Napisy PL (auto) · 1080p · filman.cc · vidara.to']);
   assert.match(list[1].behaviorHints.filename as string, /1080p\.WEB-DL\.WERSJA\.NAPISY-filman/);
 });

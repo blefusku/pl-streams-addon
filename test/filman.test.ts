@@ -30,6 +30,7 @@ function setup(dataDir = mkdtempSync(join(tmpdir(), 'pls-filman-'))) {
   const fetch = (async (input: string | URL, init?: RequestInit) => {
     const url = new URL(String(input));
     calls.push(`${init?.method ?? 'GET'} ${url.pathname}`);
+    init?.signal?.throwIfAborted(); // as real fetch
     const res = web.route(url, init);
     if (!res) throw new Error(`unrouted fetch ${url}`);
     return res;
@@ -89,6 +90,28 @@ test('wrong password: empty list, logged without the password, no second login a
   assert.equal((await s.links({ title: INCEPCJA })).length, 4);
 });
 
+test('budget runs out during the tokens: the request fails, no cut link list is cached', async () => {
+  const s = setup();
+  const ac = new AbortController();
+  const route = s.web.route;
+  s.web.route = (url, init) => {
+    if (url.pathname.startsWith('/6863332/')) ac.abort(); // third embed: the fourth link is cut off
+    return route(url, init);
+  };
+  let stored = false;
+  await assert.rejects(s.links({ title: INCEPCJA }, { signal: ac.signal, cached: async (k, _t, fn) => { const v = await fn(); if (k.startsWith('links:')) stored = true; return v; } }));
+  assert.equal(stored, false);
+});
+
+test('a login answer other than the form or 302 (site trouble) is not taken as a wrong password', async () => {
+  const s = setup();
+  const route = s.web.route;
+  s.web.route = (url, init) => (url.pathname === '/logowanie' && init?.method === 'POST' ? html('<h1>502 Bad Gateway</h1>', 502) : route(url, init));
+  await assert.rejects(s.links({ title: INCEPCJA }), /login answered HTTP 502/);
+  s.web.route = route;
+  assert.equal((await s.links({ title: INCEPCJA })).length, 4, 'next request logs in at once');
+});
+
 test('302 /logowanie mid-way (cookie expired): one new login, one retry of the request', async () => {
   const s = setup();
   await s.links({ title: INCEPCJA });
@@ -136,7 +159,7 @@ test('a dead link id (token 404) or embed is dropped and logged, the rest stay',
   assert.match(String(s.logs.filter((l) => l.msg === 'filman: link failed')[1]?.error), /no hosting URL/);
   assert.match(String(s.logs.find((l) => l.msg === 'filman: link failed')?.error), /404 Link nie istnieje/);
   s.web.route = (url, init) => (url.pathname === '/link/token' ? html('<!doctype html><title>Too many</title>', 200) : route(url, init));
-  assert.deepEqual(await s.links({ title: INCEPCJA }), []);
+  await assert.rejects(s.links({ title: INCEPCJA }), /all 4 links failed/, 'not cached as an empty list');
   assert.match(String(s.logs.at(-1)?.error), /HTTP 200 not JSON/);
 });
 

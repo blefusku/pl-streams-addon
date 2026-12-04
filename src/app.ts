@@ -7,7 +7,7 @@ import { filman } from './filman.ts';
 import type { Ctx, Link, Query, Source } from './source.ts';
 import { extract, extractorFor, lazyUrl } from './mediaflow.ts';
 import { directFor } from './direct.ts';
-import { configurePage, hostsOff, pickLang } from './configure.ts';
+import { configurePage, filmanAccount, hostsOff, pickLang } from './configure.ts';
 import { readFileSync } from 'node:fs';
 
 export type Env = {
@@ -89,6 +89,7 @@ function toStream(t: Title, id: string, l: Link, url: string) {
 
 async function formBody(req: IncomingMessage) {
   let body = '';
+  req.setEncoding('utf8');
   for await (const chunk of req) if ((body += chunk).length > 10_000) break; // a form is a few hundred bytes
   return body;
 }
@@ -225,9 +226,10 @@ export function createApp(deps: Deps) {
   function configure(req: IncomingMessage, url: URL) {
     const chosen = url.searchParams.getAll('sources');
     const off = hostsOff(url, Boolean(env.MEDIAFLOW_URL));
-    const [login, password] = [url.searchParams.get('filman_login')?.trim(), url.searchParams.get('filman_password')];
-    const accounts = chosen.includes('filman') && login && password ? { filman: { login, password } } : undefined;
-    const manifest = chosen.length ? `${publicBase(req)}/${encryptConfig({ sources: chosen, hostsOff: off, ...(accounts && { accounts }) }, env.SECRET_KEY)}/manifest.json` : '';
+    const filman = chosen.includes('filman') ? filmanAccount(url) : undefined;
+    const accounts = filman && { filman };
+    const ready = chosen.length && (!chosen.includes('filman') || filman); // filman without an account: the page asks for it
+    const manifest = ready ? `${publicBase(req)}/${encryptConfig({ sources: chosen, hostsOff: off, ...(accounts && { accounts }) }, env.SECRET_KEY)}/manifest.json` : '';
     const lang = pickLang(url.searchParams.get('lang'), req.headers['accept-language']);
     return configurePage({ lang, url, mediaflow: Boolean(env.MEDIAFLOW_URL), manifest });
   }
@@ -269,7 +271,8 @@ export function createApp(deps: Deps) {
 
   return (req: IncomingMessage, res: ServerResponse) => {
     route(req, res).catch((err) => {
-      deps.log({ msg: 'request failed', url: req.url, error: String(err) });
+      // path only: a GET /configure query may carry the filman password
+      deps.log({ msg: 'request failed', url: req.url?.split('?')[0], error: String(err) });
       if (!res.headersSent) res.writeHead(200, { 'content-type': 'application/json' });
       res.end('{"streams":[]}');
     });
