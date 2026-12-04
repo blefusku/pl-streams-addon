@@ -1,5 +1,5 @@
 import type { Title } from './tmdb.ts';
-import type { Link, Source } from './source.ts';
+import { hostOf, type Link, type Source } from './source.ts';
 import { UA } from './direct.ts';
 import { norm } from './zaluknij.ts';
 
@@ -35,20 +35,22 @@ function parseCards(html: string) {
 /**
  * news_id of a TMDB title: PL title-only search, then the original title in full text (one page each, newest first).
  * A card of the same type with the TMDB id in its poster wins; cards without an id are checked on their title page
- * (`Original:` title and year ±1). 0 when nothing matches.
+ * (`Original:` title and year ±1; a missing year passes). 0 when nothing matches.
  */
 export async function findNewsId(get: (url: string) => Promise<string>, t: Title): Promise<number> {
-  const near = (y: number) => !t.year || Math.abs(y - t.year) <= 1;
+  const near = (y: number) => !t.year || !y || Math.abs(y - t.year) <= 1;
   const names = [t.title, t.original].map(norm);
   for (const [q, titleonly] of [[t.title, true], [t.original, false]] as const) {
     const cards = parseCards(await get(searchUrl(q, titleonly))).filter((c) => c.type === t.type && c.newsId);
     const hit = cards.find((c) => c.tmdb === t.tmdb);
     if (hit) return hit.newsId;
-    for (const c of cards.filter((c) => !c.tmdb && near(c.year)).slice(0, MAX_PAGE_CANDIDATES)) {
-      const page = await get(c.url);
-      const original = decode(page.match(/pmovie__original-title">Original:\s*([^<]*)/)?.[1] ?? '');
-      if (names.includes(norm(original)) && near(Number(page.match(/pmovie__year">\((\d{4})\)/)?.[1]))) return c.newsId;
-    }
+    const candidates = cards.filter((c) => !c.tmdb && near(c.year)).slice(0, MAX_PAGE_CANDIDATES);
+    const pages = await Promise.all(candidates.map((c) => get(c.url)));
+    const match = candidates.find((_, i) => {
+      const original = decode(pages[i].match(/pmovie__original-title">Original:\s*([^<]*)/)?.[1] ?? '');
+      return names.includes(norm(original)) && near(Number(pages[i].match(/pmovie__year">\((\d{4})\)/)?.[1]) || 0);
+    });
+    if (match) return match.newsId;
   }
   return 0;
 }
@@ -66,13 +68,11 @@ function parsePlaylist(html: string, season?: number, episode?: number): Link[] 
       const s = labels.find((l) => /sezon/i.test(l))?.match(/\d+/)?.[0];
       if (Number(s) !== season || Number(leaf.match(/^\s*(\d+) odcinek/)?.[1]) !== episode) return [];
     }
-    const version = labels.filter((l) => l && !/^stream-|sezon|odcinek/i.test(l)).pop() ?? '';
-    try {
-      const hosting = new URL(embedUrl).hostname.replace(/^www\./, '');
-      return [{ embedUrl, hosting, version: VERSIONS[version.replace(/\s*\[.*\]$/, '').toLowerCase()] ?? 'PL', quality: '', service: 'serialevip' }];
-    } catch {
-      return [];
-    }
+    const version = (labels.filter((l) => l && !/^stream-|sezon|odcinek/i.test(l)).pop() ?? '').replace(/\s*\[.*\]$/, '').toLowerCase();
+    const hosting = hostOf(embedUrl);
+    // CAM / TS label: quality `cam`, dropped by the app like other CAM links
+    const quality = /^(cam|ts)$/.test(version) ? 'cam' : '';
+    return hosting ? [{ embedUrl, hosting, version: VERSIONS[version] ?? 'PL', quality, service: 'serialevip' }] : [];
   });
 }
 

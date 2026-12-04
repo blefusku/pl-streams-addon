@@ -190,3 +190,57 @@ test('KVS: one unlabelled URL takes its quality from the file name', async () =>
 test('KVS: deleted video (404 embed) is an error', async () => {
   await assert.rejects(directFor({ hosting: 'fsst.online' })!(follow, 'https://fsst.online/embed/1/'), /fsst\.online 404/);
 });
+
+test('KVS: an empty `[]` label falls back to the file name', async () => {
+  const embed = html('<script>new Playerjs({id:"p", file:"[]https://www.incvideo1.online/get_file/1/ab/1000/1/1_480p.mp4/"});</script>');
+  const f = (async (input: string | URL | Request) => (String(input).includes('/get_file/') ? new Response('x', { status: 206 }) : embed)) as typeof fetch;
+  assert.deepEqual(await directFor({ hosting: 'fsst.online' })!(f, 'https://fsst.online/embed/1/'), {
+    url: 'https://www.incvideo1.online/get_file/1/ab/1000/1/1_480p.mp4/',
+    quality: '480p',
+  });
+});
+
+test('version label CAM or TS: quality `cam`, so the app drops the link', async () => {
+  const tree = html(
+    JSON.stringify({ success: true, response: '<li data-id="0_0">Stream-VIP</li><li data-file="https://fsst.online/embed/1/" data-id="0_0">CAM</li><li data-file="https://fsst.online/embed/2/" data-id="0_0">ts</li><li data-file="https://fsst.online/embed/3/" data-id="0_0">LEKTOR</li>' }),
+  );
+  const s = site((u) => (u.searchParams.get('mod') === 'playlists' ? tree : undefined));
+  const links = await serialevip(s.fetch).links(movie('Diuna', 'Dune', 2021, 'tt1160419', 438631), ctx().c);
+  assert.deepEqual(links.map((l) => `${l.embedUrl} ${l.version} ${l.quality}`), [
+    'https://fsst.online/embed/1/ PL cam',
+    'https://fsst.online/embed/2/ PL cam',
+    'https://fsst.online/embed/3/ Lektor PL ',
+  ]);
+});
+
+test('a posterless card with no year in its slug still gets its title page checked', async () => {
+  const noYear = fx('serialevip/search-patrz-jak-kreca-titleonly.html').replaceAll('see-how-they-run-2022-online.html', 'see-how-they-run.html');
+  const s = site((u) =>
+    u.searchParams.get('do') === 'search' ? html(noYear) : u.pathname === '/films/57966-see-how-they-run.html' ? html(fx('serialevip/title-patrz-jak-kreca-2022.html')) : undefined,
+  );
+  const links = await serialevip(s.fetch).links(movie('Patrz jak kręcą', 'See How They Run', 2022, 'tt13640696', 766475), ctx().c);
+  assert.deepEqual(brief(links), ['https://fsst.online/embed/1084779/ Lektor PL']);
+});
+
+test('posterless candidates: title pages read in parallel, the first match in card order wins', async () => {
+  const card = (id: number) => `<a class="poster grid-item" href="https://seriale.vip/films/${id}-x-2022.html"><img src="https://image.tmdb.org/t/p/w500/a.jpg"></a>`;
+  const page = fx('serialevip/title-patrz-jak-kreca-2022.html');
+  let open = 0;
+  let peak = 0;
+  const s = site((u) => {
+    if (u.searchParams.get('do') === 'search') return html(card(1) + card(2) + card(3));
+    if (u.searchParams.get('mod') === 'playlists') return html(JSON.stringify({ response: `<li data-file="https://fsst.online/embed/${u.searchParams.get('news_id')}/" data-id="0_0">LEKTOR</li>` }));
+    return undefined;
+  });
+  const slow = (async (input: string | URL | Request) => {
+    const path = new URL(String(input)).pathname;
+    if (!path.startsWith('/films/')) return s.fetch(input);
+    peak = Math.max(peak, ++open);
+    await new Promise((r) => setTimeout(r, path.startsWith('/films/1-') ? 30 : 5));
+    open--;
+    return html(path.startsWith('/films/1-') ? page.replace('See How They Run', 'Other') : page);
+  }) as typeof fetch;
+  const links = await serialevip(slow).links(movie('Patrz jak kręcą', 'See How They Run', 2022, 'tt1', 1), ctx().c);
+  assert.equal(peak, 3, 'all three pages in flight together');
+  assert.deepEqual(brief(links), ['https://fsst.online/embed/2/ Lektor PL'], 'card 2 (first match), not card 3 that answered earlier');
+});

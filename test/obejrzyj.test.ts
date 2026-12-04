@@ -106,3 +106,10 @@ test('API refusal (401) is an error for the app to log, no retry', async () => {
   await assert.rejects(obejrzyj(s.fetch).links(movie('Odyseja', 'The Odyssey', 2026, 'tt33764258'), ctx().c), /401/);
   assert.equal(s.calls.filter((p) => p.startsWith('/api/v1/titles')).length, 1);
 });
+
+test('any `*_ai` language type is marked AI; `cam` is quality cam, version PL', async () => {
+  const videos = ['dubbing_pl_ai', 'pl_ai', 'cam', 'lektor_pl'].map((language_type, i) => ({ src: `https://vidneo.cc/e/${i}`, quality: '1080p', language_type }));
+  const s = site((u) => (u.pathname === '/api/v1/titles/58039' ? json(JSON.stringify({ title: { videos } })) : undefined));
+  const links = await obejrzyj(s.fetch).links(movie('Odyseja', 'The Odyssey', 2026, 'tt33764258'), ctx().c);
+  assert.deepEqual(brief(links), ['vidneo.cc Dubbing PL AI 1080p', 'vidneo.cc PL AI 1080p', 'vidneo.cc PL cam', 'vidneo.cc Lektor PL 1080p']);
+});

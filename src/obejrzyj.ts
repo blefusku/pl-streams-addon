@@ -1,11 +1,9 @@
-import type { Link, Source } from './source.ts';
+import { hostOf, type Link, type Source } from './source.ts';
 
 const BASE = 'https://obejrzyj.to';
-/** `language_type` → addon version; `_ai` = AI lektor / AI subtitles; `cam` carries no language. */
-const VERSIONS: Record<string, string> = {
-  lektor_pl_napisy_pl: 'Lektor PL', lektor_pl: 'Lektor PL', dubbing_pl: 'Dubbing PL', napisy_pl: 'Napisy PL', pl: 'PL',
-  lektor_pl_ai: 'Lektor PL AI', napisy_pl_ai: 'Napisy PL AI', cam: 'PL',
-};
+/** `language_type` → addon version; a `_ai` suffix (AI lektor / subtitles / dubbing) appends ` AI`; the rest is `PL`. */
+const VERSIONS: Record<string, string> = { lektor_pl_napisy_pl: 'Lektor PL', lektor_pl: 'Lektor PL', dubbing_pl: 'Dubbing PL', napisy_pl: 'Napisy PL' };
+const versionOf = (type: string) => (VERSIONS[type.replace(/_ai$/, '')] ?? 'PL') + (type.endsWith('_ai') ? ' AI' : '');
 
 type Video = { src: string; quality: string | null; language_type: string | null };
 
@@ -39,13 +37,9 @@ export function obejrzyj(f: typeof fetch): Source {
         if (!page) log({ msg: 'obejrzyj: not found', path });
         const videos: Video[] = (season === undefined ? page?.title : page?.episode)?.videos ?? [];
         return videos.flatMap((v): Link[] => {
-          try {
-            const hosting = new URL(v.src).hostname.replace(/^www\./, '');
-            const cam = v.language_type === 'cam';
-            return [{ embedUrl: v.src, hosting, version: VERSIONS[v.language_type ?? ''] ?? 'PL', quality: cam ? 'cam' : (v.quality ?? ''), service: 'obejrzyj' }];
-          } catch {
-            return [];
-          }
+          const hosting = hostOf(v.src);
+          const quality = v.language_type === 'cam' ? 'cam' : (v.quality ?? '');
+          return hosting ? [{ embedUrl: v.src, hosting, version: versionOf(v.language_type ?? ''), quality, service: 'obejrzyj' }] : [];
         });
       });
     },

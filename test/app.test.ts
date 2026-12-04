@@ -755,11 +755,14 @@ test('CAM links (obejrzyj `cam`, zaluknij `niska`) are dropped before extraction
 // ---- PLS-11: seriale.vip, KVS ----
 
 /** Recorded seriale.vip (Diuna 2021) and its KVS embed; fsst.online 301s to incvideo1.online. */
-const serialeVip: Route = (u) => {
+const serialeVip: Route = (u, init) => {
   if (u.hostname === 'seriale.vip' && u.searchParams.get('do') === 'search') return html(fx('serialevip/search-diuna-titleonly.html'));
   if (u.hostname === 'seriale.vip' && u.searchParams.get('news_id') === '1448') return json(fx('serialevip/playlist-1448-diuna.json'));
   if (u.href === 'https://fsst.online/embed/1010570/') return html(fx('direct/kvs-embed-fsst-1010570.html')); // fake fetch: no redirect hop
-  if (u.pathname.includes('/get_file/')) return new Response('', { status: 200, headers: { 'content-type': 'video/mp4' } });
+  if (u.pathname.includes('/get_file/')) {
+    assert.equal(new Headers(init.headers).get('range'), 'bytes=0-0', 'probe asks for one byte, no full download');
+    return new Response('x', { status: 206, headers: { 'content-type': 'video/mp4' } });
+  }
 };
 
 test('seriale.vip is a default source: KVS mp4 with the quality from the embed label, vidara.so through the vidara API', async () => {
@@ -774,4 +777,71 @@ test('seriale.vip is a default source: KVS mp4 with the quality from the embed l
     'mp4 handed out as is, no HLS hint',
   );
   assert.ok(s.calls.some((c) => c.href === 'https://vidara.to/api/stream'), 'vidara.so filecode resolved on vidara.to');
+});
+
+// ---- review fixes: /stream per source, TMDB type preference, qualities ----
+
+/** Minimal TMDB find answer for titles without a recorded fixture. */
+const tmdbFind = (kind: 'movie' | 'tv', id: number, title: string, original: string, date: string) =>
+  json(JSON.stringify(kind === 'movie'
+    ? { movie_results: [{ id, title, original_title: original, release_date: date }], tv_results: [] }
+    : { movie_results: [], tv_results: [{ id, name: title, original_name: original, first_air_date: date }] }));
+
+/** Recorded obejrzyj titles beyond Diuna: Odyseja (movie, vidneo) and Kulawe konie S01E01 (vidneo). */
+const obejrzyjMore: Route = (u, init) => {
+  if (u.pathname.endsWith('/find/tt33764258')) return tmdbFind('movie', 1, 'Odyseja', 'The Odyssey', '2026-07-17');
+  if (u.pathname.endsWith('/find/tt5875444')) return tmdbFind('tv', 2, 'Kulawe konie', 'Slow Horses', '2022-04-01');
+  if (u.hostname !== 'obejrzyj.to' || new Headers(init.headers).get('referer') !== 'https://obejrzyj.to/') return;
+  const file: Record<string, string> = {
+    '/api/v1/search/Odyseja': 'search-odyseja', '/api/v1/titles/58039': 'title-58039-odyseja',
+    '/api/v1/search/Kulawe konie': 'search-kulawe-konie', '/api/v1/titles/55145/seasons/1/episodes/1': 'episode-55145-s01e01',
+  };
+  const f = file[decodeURIComponent(u.pathname)];
+  if (f) return json(fx(`obejrzyj/${f}.json`));
+};
+
+test('obejrzyj /stream: movie and episode give vidneo streams (CAM dropped), AI version marked', async () => {
+  const s = await start(web(obejrzyjMore), { env: noMediaflowEnv() });
+  assert.deepEqual((await streams(s, 'tt33764258', 'movie', ['obejrzyj'])).map((x) => x.description), [
+    'Lektor PL · 1080p · obejrzyj.to · vidneo.cc',
+    'Lektor PL AI · 720p · obejrzyj.to · vidneo.cc',
+    'Napisy PL AI · 1080p · obejrzyj.to · vidneo.cc',
+  ]);
+  const ep = await streams(s, 'tt5875444:1:1', 'series', ['obejrzyj']);
+  assert.deepEqual(ep.map((x) => x.behaviorHints.filename), [
+    'Slow.Horses.S01E01.1080p.WEB-DL.PL.LEKTOR-obejrzyj.mp4',
+    'Slow.Horses.S01E01.1080p.WEB-DL.PL.LEKTOR.AI-obejrzyj.mp4',
+  ]);
+});
+
+test('seriale.vip /stream episode: IMDb id with a bogus TMDB movie result resolves to the series, KVS 1080p', async () => {
+  const kvsSeries: Route = (u, init) => {
+    if (u.hostname === 'seriale.vip' && u.searchParams.get('do') === 'search') return html(fx('serialevip/search-opowiesc-podrecznej-titleonly.html'));
+    if (u.hostname === 'seriale.vip' && u.searchParams.get('news_id') === '31633') return json(fx('serialevip/playlist-31633-handmaids-tale.json'));
+    if (u.href === 'https://secvideo1.online/embed/1099721/') return html(fx('direct/kvs-embed-secvideo1-1099721.html'));
+    return serialeVip(u, init);
+  };
+  const s = await start(web(kvsSeries), { env: noMediaflowEnv() });
+  const list = await streams(s, 'tt5834204:1:1', 'series', ['serialevip']);
+  assert.deepEqual(list.map((x) => x.behaviorHints.filename), ['The.Handmaid.s.Tale.S01E01.1080p.WEB-DL.PL.LEKTOR-serialevip.mp4']);
+  assert.ok(!s.logs.some((l) => (l as { msg?: string }).msg === 'tmdb: type mismatch'));
+});
+
+test('TMDB title cache is per requested type', async () => {
+  const s = await start(web(), { env: noMediaflowEnv(), sources: [source('other', async () => [])] });
+  await streams(s, 'tt5834204:1:1', 'series', ['other']);
+  await streams(s, 'tt5834204', 'movie', ['other']);
+  assert.ok(!s.logs.some((l) => (l as { msg?: string }).msg === 'tmdb: type mismatch'), 'movie request gets the movie result, series the tv one');
+});
+
+test('qualities: 360p, 480p, 2160p pass through; zaluknij words and 4k still map', async () => {
+  const q = (quality: string) => ({ ...vidneoLink('7urSq3rR2zH', 'Lektor PL', quality), embedUrl: `https://vidneo.cc/e/${quality}` });
+  const s = await start(web(), { env: noMediaflowEnv(), sources: [source('obejrzyj', async () => ['360p', '480p', '2160p', '4k', 'wysoka', 'dziwna'].map(q))] });
+  const list = await streams(s, 'tt1375666', 'movie', ['obejrzyj']);
+  assert.deepEqual(list.map((x) => x.name.split('\n')[1]), ['360p', '480p', '2160p', '2160p', '720p', 'SD']);
+});
+
+test('AI marker in the filename for any AI version', async () => {
+  const s = await start(web(), { env: noMediaflowEnv(), sources: [source('obejrzyj', async () => [vidneoLink('7urSq3rR2zH', 'Dubbing PL AI', '1080p')])] });
+  assert.deepEqual((await streams(s, 'tt1375666', 'movie', ['obejrzyj'])).map((x) => x.behaviorHints.filename), ['Inception.2010.1080p.WEB-DL.PL.DUBBING.AI-obejrzyj.mp4']);
 });

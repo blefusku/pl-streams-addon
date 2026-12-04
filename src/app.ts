@@ -54,15 +54,17 @@ const manifest = (base: string) => ({
 const PNG = Object.fromEntries(['logo', 'favicon'].map((n) => [`/${n}.png`, readFileSync(new URL(`../static/${n}.png`, import.meta.url))]));
 
 const VERSIONS: Record<string, string> = { Lektor: 'Lektor PL', Polski: 'PL', Dubbing: 'Dubbing PL', Napisy: 'Napisy PL' };
-/** zaluknij words, then obejrzyj values */
-const QUALITIES: Record<string, string> = { wysoka: '720p', 'średnia': '720p', niska: 'CAM', '1080p': '1080p', '720p': '720p', '4k': '2160p', cam: 'CAM' };
+/** zaluknij words, then obejrzyj values; `NNNp` passes through */
+const QUALITIES: Record<string, string> = { wysoka: '720p', 'średnia': '720p', niska: 'CAM', '4k': '2160p', cam: 'CAM' };
 
 // Napisy: no PL token (AIOStreams would read Polish audio); WERSJA keeps the owner's PL regex (pol2) matching
-// AI versions (obejrzyj): AI lektor / AI subtitles, marked in the name too
-const RELEASE: Record<string, string> = {
-  'Lektor PL': 'PL.LEKTOR', PL: 'PL', 'Dubbing PL': 'PL.DUBBING', 'Napisy PL': 'WERSJA.NAPISY', 'Lektor PL AI': 'PL.LEKTOR.AI', 'Napisy PL AI': 'WERSJA.NAPISY.AI',
+// AI versions (`… AI`): AI lektor / subtitles / dubbing, marked in the name too
+const RELEASE: Record<string, string> = { 'Lektor PL': 'PL.LEKTOR', PL: 'PL', 'Dubbing PL': 'PL.DUBBING', 'Napisy PL': 'WERSJA.NAPISY' };
+const release = (version: string) => (RELEASE[version.replace(/ AI$/, '')] ?? 'PL') + (version.endsWith(' AI') ? '.AI' : '');
+const qualityOf = (l: Link) => {
+  const q = l.quality.toLowerCase();
+  return QUALITIES[q] ?? (/^\d{3,4}p$/.test(q) ? q : 'SD');
 };
-const qualityOf = (l: Link) => QUALITIES[l.quality.toLowerCase()] ?? 'SD';
 const SITES: Record<string, string> = { zaluknij: 'zaluknij.cc', obejrzyj: 'obejrzyj.to', serialevip: 'seriale.vip' };
 const dots = (s: string) => s.replace(/ł/g, 'l').replace(/Ł/g, 'L').normalize('NFD').replace(/\p{M}/gu, '').replace(/[^A-Za-z0-9]+/g, '.').replace(/^\.|\.$/g, '');
 const pad = (n: string) => n.padStart(2, '0');
@@ -72,7 +74,7 @@ function releaseName(t: Title, service: string, version: string, quality: string
   const [, season, episode] = id.split(':');
   const title = dots(t.original) || dots(t.title);
   const when = season ? `S${pad(season)}E${pad(episode)}` : t.year || '';
-  return [title, when, `${quality}.WEB-DL`, RELEASE[version] ?? 'PL'].filter(Boolean).join('.') + `-${service}.mp4`;
+  return [title, when, `${quality}.WEB-DL`, release(version)].filter(Boolean).join('.') + `-${service}.mp4`;
 }
 
 function toStream(t: Title, id: string, l: Link, url: string) {
@@ -190,8 +192,8 @@ export function createApp(deps: Deps) {
     let title: Title | null;
     try {
       title = await Promise.race([
-        cached(`title:${imdb}`, orEmpty(TTL.page), async () => {
-          const t = await time('tmdb', () => findTitle(deps.fetch, env.TMDB_API_KEY, imdb, signal));
+        cached(`title:${imdb}:${type}`, orEmpty(TTL.page), async () => {
+          const t = await time('tmdb', () => findTitle(deps.fetch, env.TMDB_API_KEY, imdb, signal, type === 'series' ? 'series' : 'movie'));
           if (!t) log({ msg: 'tmdb: unknown id', imdb });
           else if (!t.year) log({ msg: 'tmdb: unknown year, matching by title only', imdb });
           return t;

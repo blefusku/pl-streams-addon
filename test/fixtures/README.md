@@ -37,6 +37,7 @@ in hoster URLs → `0`. TMDB request URLs below omit `api_key`.
 | `find-tt1160419.json` | tt1160419 | `Diuna` / `Dune`, 2021 |
 | `find-tt0087182.json` | tt0087182 | `Diuna` / `Dune`, 1984 |
 | `find-empty.json` | tt0000000 | all result arrays empty |
+| `find-tt5834204.json` | tt5834204 | both a bogus `movie_results` entry (1820724 `O Conto da Aia`) and the series in `tv_results` (`Opowieść podręcznej` / The Handmaid's Tale, 69478); recorded 2026-12-04 |
 
 ## mediaflow/
 

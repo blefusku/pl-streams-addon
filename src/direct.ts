@@ -40,7 +40,7 @@ const DIRECT: Record<string, Extractor> = {
     if (!res.ok) throw new Error(`${new URL(embedUrl).hostname} ${res.status}`);
     const files = ((await res.text()).match(/file:"([^"]+)"/)?.[1] ?? '').split(',').flatMap((s) => {
       const [, label, url] = s.match(/^(?:\[([^\]]*)\])?(https:\/\/\S+)$/) ?? [];
-      return url ? [{ url, quality: label ?? url.match(/_(\d+p)\.mp4/)?.[1] ?? '' }] : [];
+      return url ? [{ url, quality: label || url.match(/_(\d+p)\.mp4/)?.[1] || '' }] : [];
     });
     if (!files.length) throw new Error('kvs: no file in the player page');
     return files.sort((a, b) => (parseInt(b.quality) || 0) - (parseInt(a.quality) || 0))[0];
@@ -48,13 +48,13 @@ const DIRECT: Record<string, Extractor> = {
 };
 DIRECT['secvideo1.online'] = DIRECT['fsst.online'];
 DIRECT['vidara.so'] = DIRECT['vidara.to']; // same API, vidara.so filecodes resolve on vidara.to
-/** The playlist probe drops deleted files: vidara's API still hands out a URL whose playlist answers 404. */
+/** The probe drops deleted files: vidara's API still hands out a URL whose playlist answers 404. One byte: KVS mp4s are GBs. */
 const probed =
   (hosting: string, extractor: Extractor): Extractor =>
   async (f, embedUrl, signal) => {
     const resolved = await extractor(f, embedUrl, signal);
     const url = typeof resolved === 'string' ? resolved : resolved.url;
-    const res = await f(url, { headers: { 'user-agent': UA }, signal });
+    const res = await f(url, { headers: { 'user-agent': UA, range: 'bytes=0-0' }, signal }); // 200 or 206
     await res.body?.cancel();
     if (!res.ok) throw new Error(`${hosting}: stream ${res.status}`);
     return resolved;
