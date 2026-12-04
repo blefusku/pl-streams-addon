@@ -65,7 +65,9 @@ Recorded on 2026-12-04 with plain `fetch` (no cookies, desktop Chrome User-Agent
 |---|---|---|
 | `savefiles-dl-200.html` | `POST https://savefiles.com/dl` form `op=embed&file_code={code}&auto=1&referer=` | player page with `sources: [{file:"…/master.m3u8?…"}]` |
 | `vidara-stream-200.json` | `POST https://vidara.to/api/stream` JSON `{"filecode":"{code}","device":"web","codecs":{}}` | `streaming_url` (HLS master) |
+| `vidara-stream-subtitles-200.json` | same, filecode `hdYlDm8NPQwk` (Projekt Hail Mary, Napisy PL), recorded from home | `subtitles`: `[{id, file_path, language: "Polish"}, {…, "English"}]` (VTT, CORS `*`) |
 | `vidneo-embed-200.html` | `GET https://vidneo.cc/e/7urSq3rR2zH` (Kulawe konie S01E01) | Next.js player page; RSC payload has `\"src\":\"/hls/{id}/master.m3u8\"` |
+| `vidneo-embed-subtitles-200.html` | `GET https://vidneo.cc/e/IMNlfDqXVvs` (Odyseja, Lektor PL + napisy), recorded from home | `subtitleTracks`: `Polski (forced)` then `Polski`, `languageCode` `pol`, `vttPath` (the VTT is at `/api{vttPath}`); the older `vidneo-embed-200.html` has one track with `pl` |
 | `kvs-embed-fsst-1010570.html` | `GET https://fsst.online/embed/1010570/` (seriale.vip, Diuna 2021), 301 → `https://incvideo1.online/embed/1010570/` | KVS player, 4 identical `new Playerjs({… file:"[360p]…,[720p]…"})` blocks; `get_file` URLs |
 | `kvs-embed-fsst-1084779-nolabel.html` | `GET https://fsst.online/embed/1084779/` (Patrz jak kręcą), 301 → incvideo1.online | `file:` is one URL without a `[label]` (`…_360p.mp4/`) |
 | `kvs-embed-secvideo1-1099721.html` | `GET https://secvideo1.online/embed/1099721/` (The Handmaid's Tale S01E01), 200 without a redirect | `[360p]`, `[720p]`, `[1080p]` (the 1080p file has no suffix: `{id}.mp4`) |

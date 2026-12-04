@@ -9,6 +9,7 @@ import { createApp, type Env } from '../src/app.ts';
 import { decryptConfig, encrypt, encryptConfig } from '../src/config.ts';
 import { filmanWeb, PASSWORD } from './filman-web.ts';
 import type { Link, Source } from '../src/source.ts';
+import type { Subtitle } from '../src/direct.ts';
 
 const fx = (p: string) => readFileSync(new URL(`./fixtures/${p}`, import.meta.url), 'utf8');
 
@@ -849,6 +850,51 @@ test('vidneo: dead master playlist or an embed page without one drops the link, 
   assert.deepEqual(await streams(s, 'tt1375666', 'movie', ['obejrzyj']), []);
   assert.ok(errors(s).some((e) => /vidneo\.cc: stream 404/.test(e)), errors(s).join());
   assert.ok(errors(s).some((e) => /vidneo: no master playlist/.test(e)), errors(s).join());
+});
+
+// ---- PLS-16: subtitles from vidneo and vidara ----
+
+const subs = (x: object) => (x as { subtitles?: Subtitle[] }).subtitles;
+
+test('vidneo: subtitleTracks from the embed page become stream subtitles (URL under /api, ISO 639-2, full track before forced)', async () => {
+  const embed: Route = (u) => (u.pathname === '/e/IMNlfDqXVvs' ? html(fx('direct/vidneo-embed-subtitles-200.html')) : undefined);
+  const s = await start(web(embed), { env: noMediaflowEnv(), sources: [source('obejrzyj', async () => [vidneoLink('IMNlfDqXVvs', 'Lektor PL', '1080p'), vidneoLink('7urSq3rR2zH', 'Napisy PL', '1080p')])] });
+  const [odyseja, kulawe] = await streams(s, 'tt1375666', 'movie', ['obejrzyj']);
+  assert.deepEqual(subs(odyseja), [
+    { id: 'cmwlbsh2w07rpqj0j8qkvxf3v', url: 'https://vidneo.cc/api/videos/public/IMNlfDqXVvs/subtitles/cmwlbsh2w07rpqj0j8qkvxf3v/vtt', lang: 'pol' },
+    { id: 'cmwlbsh2w07roqj0jtz0sksnf', url: 'https://vidneo.cc/api/videos/public/IMNlfDqXVvs/subtitles/cmwlbsh2w07roqj0jtz0sksnf/vtt', lang: 'pol' },
+  ]);
+  assert.equal((await target(odyseja.url)).href, 'https://vidneo.cc/hls/cmwlab2ls07q0qj0jv8svddmb/master.m3u8');
+  // an older upload says `pl`
+  assert.deepEqual(subs(kulawe), [{ id: 'cmwaqpt7g0mksqj0iciih3lj1', url: 'https://vidneo.cc/api/videos/public/7urSq3rR2zH/subtitles/cmwaqpt7g0mksqj0iciih3lj1/vtt', lang: 'pol' }]);
+});
+
+test('vidara: non-empty `subtitles` in /api/stream become stream subtitles', async () => {
+  const api: Route = (u) => (u.href === 'https://vidara.to/api/stream' ? json(fx('direct/vidara-stream-subtitles-200.json')) : undefined);
+  const s = await start(web(api), { env: noMediaflowEnv(), sources: [source('obejrzyj', async () => [{ ...vidaraLink('obejrzyj'), version: 'Napisy PL' }])] });
+  const [stream] = await streams(s, 'tt1375666', 'movie', ['obejrzyj']);
+  assert.deepEqual(subs(stream), [
+    { id: '802101', url: 'https://m696yefd.s1q2105.com/subtitles/bcKNmpWhIA/Pc0xCFyBExMl3oh_subtitle_0.vtt', lang: 'pol' },
+    { id: '802102', url: 'https://m696yefd.s1q2105.com/subtitles/N5KDGT9ch0/LXMGNGVkn8Jierg_subtitle_1.vtt', lang: 'eng' },
+  ]);
+});
+
+test('vidneo embed with no subtitleTracks and vidara `subtitles: null` give streams without a subtitles field', async () => {
+  const bare: Route = (u) => (u.pathname === '/e/bare' ? html(fx('direct/vidneo-embed-200.html').replace(/subtitleTracks\\":\[.*?\}\]/, 'subtitleTracks\\":[]')) : undefined);
+  const s = await start(web(bare), { env: noMediaflowEnv(), sources: [source('obejrzyj', async () => [vidneoLink('bare', 'Napisy PL', '1080p'), vidaraLink('obejrzyj')])] });
+  const list = await streams(s, 'tt1375666', 'movie', ['obejrzyj']);
+  assert.equal(list.length, 2);
+  for (const x of list) assert.ok(!('subtitles' in x), x.description);
+});
+
+test('unparsable vidneo subtitleTracks or vidara `subtitles` of another shape keep the stream, without subtitles', async () => {
+  const odd: Route = (u) =>
+    u.pathname === '/e/odd' ? html(fx('direct/vidneo-embed-200.html').replace(/subtitleTracks\\":\[/, 'subtitleTracks\\":[\\x')) :
+    u.href === 'https://vidara.to/api/stream' ? json(fx('direct/vidara-stream-200.json').replace('"subtitles":null', '"subtitles":{}')) : undefined;
+  const s = await start(web(odd), { env: noMediaflowEnv(), sources: [source('obejrzyj', async () => [vidneoLink('odd', 'Napisy PL', '1080p'), vidaraLink('obejrzyj')])] });
+  const list = await streams(s, 'tt1375666', 'movie', ['obejrzyj']);
+  assert.equal(list.length, 2, errors(s).join());
+  for (const x of list) assert.ok(!('subtitles' in x), x.description);
 });
 
 test('obejrzyj is a default source: configure checkbox, streams by imdb match', async () => {

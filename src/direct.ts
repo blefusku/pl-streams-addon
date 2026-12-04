@@ -4,8 +4,12 @@ import { setTimeout as sleep } from 'node:timers/promises';
 /** Hostings whose stream URL plays from any IP with no headers: resolved here, no MediaFlow (PLS-6). */
 export const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36';
 
-/** A stream URL, with its quality when only the hosting knows it (KVS labels). */
-export type Resolved = string | { url: string; quality: string };
+export type Subtitle = { id: string; url: string; lang: string };
+/** A stream URL, with what only the hosting knows: quality (KVS labels), subtitles (vidneo, vidara: not in the HLS playlist). */
+export type Resolved = string | { url: string; quality?: string; subtitles?: Subtitle[] };
+// Stremio wants ISO 639-2: vidneo says `pol` (older uploads `pl`), vidara says `Polish`
+const LANGS: Record<string, string> = { pl: 'pol', Polish: 'pol', English: 'eng' };
+const lang = (s: string) => LANGS[s] ?? s;
 type Extractor = (f: typeof fetch, embedUrl: string, signal?: AbortSignal) => Promise<Resolved>;
 const code = (embedUrl: string) => new URL(embedUrl).pathname.split('/').filter(Boolean).pop()!;
 
@@ -149,20 +153,31 @@ const DIRECT: Record<string, Extractor> = {
   },
   'vidara.to': async (f, embedUrl, signal) => {
     const body = JSON.stringify({ filecode: code(embedUrl), device: 'web', codecs: {} });
-    const url = (await (await post(f, 'https://vidara.to/api/stream', 'application/json', body, signal)).json()).streaming_url;
+    const data = await (await post(f, 'https://vidara.to/api/stream', 'application/json', body, signal)).json();
+    const url = data.streaming_url;
     if (!url) throw new Error('vidara: no streaming_url');
     // owner: s*-s1001604 servers answer Range requests from offset 0, players fail ("Unexpected offset"), 2026-12-04
     const host = new URL(url).hostname;
     if (/-s1001604\./.test(host)) throw new Error(`vidara: broken server ${host}`);
-    return url;
+    const subtitles = (Array.isArray(data.subtitles) ? data.subtitles : []).map((s: { id: number; file_path: string; language: string }) => ({ id: String(s.id), url: s.file_path, lang: lang(s.language) }));
+    return { url, subtitles };
   },
   // Next.js player: the RSC payload in the embed page names the master playlist (no token, Referer or UA needed)
   'vidneo.cc': async (f, embedUrl, signal) => {
     const res = await f(embedUrl, { headers: { 'user-agent': UA }, signal });
     if (!res.ok) throw new Error(`vidneo.cc ${res.status}`);
-    const path = (await res.text()).match(/\/hls\/[\w-]+\/master\.m3u8/)?.[0];
+    const page = await res.text();
+    const path = page.match(/\/hls\/[\w-]+\/master\.m3u8/)?.[0];
     if (!path) throw new Error('vidneo: no master playlist in the embed page');
-    return new URL(path, embedUrl).href;
+    // `subtitleTracks` sits JSON-escaped in the RSC string: unescape once, then parse; the VTTs live under /api (without it: 404)
+    const raw = page.match(/subtitleTracks\\":(\[\]|\[.*?\}\])/)?.[1];
+    let tracks: { id: string; languageCode: string; label: string; vttPath: string }[] = [];
+    try {
+      if (raw) tracks = JSON.parse(JSON.parse(`"${raw}"`));
+    } catch {} // subtitles are an extra: a format change must not drop a stream that plays
+    const forced = (t: { label: string }) => Number(/forced/i.test(t.label)); // a player takes the first track of its language
+    const subtitles = tracks.toSorted((a, b) => forced(a) - forced(b)).map((t) => ({ id: t.id, url: new URL(`/api${t.vttPath}`, embedUrl).href, lang: lang(t.languageCode) }));
+    return { url: new URL(path, embedUrl).href, subtitles };
   },
   // KVS player (seriale.vip): `file:"[360p]url,[720p]url"`, sometimes one unlabelled `…_360p.mp4/`; get_file 302s to a signed mp4
   'fsst.online': async (f, embedUrl, signal) => {

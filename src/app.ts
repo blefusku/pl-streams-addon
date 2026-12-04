@@ -10,7 +10,7 @@ import { vestroiakr } from './vestroiakr.ts';
 import { filman } from './filman.ts';
 import { SITES, type Ctx, type Link, type Query, type Source } from './source.ts';
 import { extract, extractorFor, lazyUrl, proxyUrl } from './mediaflow.ts';
-import { byseCode, directFor, family, type Resolved } from './direct.ts';
+import { byseCode, directFor, family, type Resolved, type Subtitle } from './direct.ts';
 import { configurePage, filmanAccount, formTimeout, hostsOff, pickLang } from './configure.ts';
 import { readFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -85,7 +85,7 @@ function releaseName(t: Title, version: string, quality: string, id: string) {
   return [title, when, quality === 'CAM' ? 'CAM' : `${quality}.WEB-DL`, release(version)].filter(Boolean).join('.') + '.mp4'; // no service: the description names the site
 }
 
-function toStream(t: Title, id: string, l: Link, url: string) {
+function toStream(t: Title, id: string, l: Link, url: string, subtitles?: Subtitle[]) {
   const version = versionOf(l);
   const quality = qualityOf(l);
   const source = `${SITES[l.service] ?? l.service} · ${l.hosting}`;
@@ -93,6 +93,7 @@ function toStream(t: Title, id: string, l: Link, url: string) {
     name: `PL Streams\n${quality}`,
     description: [version, quality, source].join(' · '),
     url,
+    ...(subtitles?.length ? { subtitles } : {}),
     // no notWebReady: MediaFlow and direct hosting URLs are HTTPS with CORS (savefiles, vidara, vidneo: checked 2026-12-04)
     behaviorHints: {
       bingeGroup: `plstreams-${l.service}-${version}-${l.hosting}`,
@@ -184,7 +185,7 @@ export function createApp(deps: Deps) {
     // HLS gets an ISM-style suffix: ExoPlayer reads it as HLS (WuPlay error 3003 and stutter without a hint),
     // AIOStreams' live check (path ends in .m3u8) misses it
     const hint = (url: string) => (new URL(url).pathname.endsWith('.m3u8') ? '.ism/manifest(format=m3u8-aapl)' : '');
-    const play = (l: Link, url: string) => toStream(t, id, l, `${base}/play/${encrypt(url, env.SECRET_KEY)}${hint(url)}`);
+    const play = (l: Link, url: string, subtitles?: Subtitle[]) => toStream(t, id, l, `${base}/play/${encrypt(url, env.SECRET_KEY)}${hint(url)}`, subtitles);
     const all = [...new Map(links.map((l) => [l.embedUrl, l])).values()];
     // owner: CAM quality and AI versions are opt-in (configure page)
     const dropCam = (l: Link) => !cfg.cam && qualityOf(l) === 'CAM';
@@ -223,7 +224,7 @@ export function createApp(deps: Deps) {
       const r = urls[i];
       if (!r) return [];
       // KVS: the embed labels the file; a quality the site states (seriale.vip title page: CAM, 1080p) wins
-      return typeof r === 'string' ? [play(l, r)] : [play({ ...l, quality: l.quality || r.quality }, r.url)];
+      return typeof r === 'string' ? [play(l, r)] : [play({ ...l, quality: l.quality || r.quality || '' }, r.url, r.subtitles)];
     });
   }
 
