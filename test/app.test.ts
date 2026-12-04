@@ -927,6 +927,22 @@ test('KVS /play: an old token (plain KVS URL, cached by AIOStreams or Stremio) f
   assert.equal(mf.searchParams.get('d'), KVS_MP4);
 });
 
+test('Byse /play: bound to the extracting network (`asn=`): home gets the CDN URL, outside the MediaFlow HLS proxy; vidneo, savefiles direct', async () => {
+  const s = await start(web(), { env: { ...solvedEnv(), HOME_NETS: '192.168.1.0/24' } });
+  const play = (url: string, ip: string) => target(`${s.base}/play/${encrypt(url, 'test-secret')}`, { 'x-real-ip': ip });
+  assert.equal((await play(BYSE_STRAIGHT, '192.168.1.123')).href, BYSE_STRAIGHT);
+  const mf = await play(BYSE_STRAIGHT, '10.8.0.1');
+  assert.equal(mf.origin + mf.pathname, 'https://mf.example/proxy/hls/manifest.m3u8');
+  assert.equal(mf.searchParams.get('d'), BYSE_STRAIGHT);
+  assert.equal(mf.searchParams.get('api_password'), 'mf-pass');
+  assert.ok(s.logs.some((l) => (l as { msg?: string; via?: string }).msg === 'play ip-bound' && (l as { via?: string }).via === 'mediaflow'));
+  for (const url of ['https://vidneo.cc/hls/cmwaqpnc40mknqj0i188h0ivi/master.m3u8', 'https://s4.savefiles.com/hls2/01/x/master.m3u8?t=abc&s=1&e=10800']) {
+    assert.equal((await play(url, '10.8.0.1')).href, url);
+  }
+  const noMf = await start(web(), { env: { ...noMediaflowEnv(), HOME_NETS: '192.168.1.0/24' } });
+  assert.equal((await target(`${noMf.base}/play/${encrypt(BYSE_STRAIGHT, 'test-secret')}`, { 'x-real-ip': '10.8.0.1' })).href, BYSE_STRAIGHT);
+});
+
 test('a bad HOME_NETS entry fails at start, not on the first play', () => {
   assert.throws(() => createApp({ env: { ...env(), HOME_NETS: '192.168.1.0' }, fetch, log: () => {} }));
 });

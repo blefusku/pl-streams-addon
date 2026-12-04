@@ -331,8 +331,10 @@ export function createApp(deps: Deps) {
         return send(400, { error: 'Invalid play token' });
       }
       let location = target;
-      // only /play sees the player's IP; KVS get_file links are bound to the IP that extracted them (old tokens too)
-      if (env.MEDIAFLOW_URL && new URL(target).pathname.includes('/get_file/')) {
+      // only /play sees the player's IP; KVS get_file links are bound to the IP that extracted them (old tokens too),
+      // Byse master URLs (`asn=`) to its network (home-extracted URL: 404 from Oracle, 2026-12-04)
+      const t = new URL(target);
+      if (env.MEDIAFLOW_URL && (t.pathname.includes('/get_file/') || t.searchParams.has('asn'))) {
         const ip = clientIp(req);
         if (!atHome(ip)) location = proxyUrl(mf, target);
         log({ msg: 'play ip-bound', client: ip, via: location === target ? 'direct' : 'mediaflow' });

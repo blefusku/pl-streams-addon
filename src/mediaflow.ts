@@ -50,7 +50,8 @@ export function lazyUrl(o: Opts, l: Link): string {
   return `${o.publicUrl}/extractor/video?${new URLSearchParams({ host: extractorFor(l), d: l.embedUrl, redirect_stream: 'true', api_password: o.password })}`;
 }
 
-/** Player URL that streams `url` through MediaFlow, so it is fetched from MediaFlow's IP; Range passes through. */
+/** Player URL that streams `url` through MediaFlow, so it is fetched from MediaFlow's IP; HLS (`.m3u8`) via the manifest proxy, else Range passes through. */
 export function proxyUrl(o: Opts, url: string): string {
-  return `${o.publicUrl}/proxy/stream?${new URLSearchParams({ d: url, api_password: o.password })}`;
+  const path = new URL(url).pathname.endsWith('.m3u8') ? ENDPOINTS.hls_manifest_proxy : ENDPOINTS.proxy_stream_endpoint;
+  return `${o.publicUrl}${path}?${new URLSearchParams({ d: url, api_password: o.password })}`;
 }
