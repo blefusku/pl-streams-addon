@@ -13,5 +13,8 @@ export type Ctx = {
   time: <T>(stage: string, fn: () => Promise<T>) => Promise<T>;
 };
 
-/** A site with links (spec PLS-1, Q6): TMDB title (+ season and episode for series) → links. */
-export type Source = { name: string; links: (q: { title: Title; season?: number; episode?: number }, ctx: Ctx) => Promise<Link[]> };
+/** TMDB title; season and episode only for a series request. */
+export type Query = { title: Title; season?: number; episode?: number };
+
+/** A site with links (spec PLS-1, Q6): query → links. */
+export type Source = { name: string; links: (q: Query, ctx: Ctx) => Promise<Link[]> };

@@ -63,6 +63,13 @@ bs.forEach((b,i)=>b.onclick=()=>show(i+1));back.onclick=()=>show(step-1);next.on
 const c=document.getElementById('copy');if(c)c.onclick=()=>{const u=document.getElementById('url');u.select();navigator.clipboard?.writeText(u.value);};
 show(step);`;
 
+/** Hostings that can work on this server: the page offers only these, so the rest never land in `hostsOff`. */
+const usable = (mediaflow: boolean) => [...DIRECT_HOSTS, ...(mediaflow ? MEDIAFLOW_HOSTS : [])];
+
+/** Only the form names hostings; a link with sources only (no form) keeps every hosting on. */
+export const hostsOff = (url: URL, mediaflow: boolean) =>
+  url.searchParams.has('submitted') ? usable(mediaflow).filter((h) => !url.searchParams.getAll('hosts').includes(h)) : [];
+
 type Opts = { lang: 'pl' | 'en'; url: URL; mediaflow: boolean; manifest: string };
 
 export function configurePage({ lang, url, mediaflow, manifest }: Opts) {
@@ -79,9 +86,8 @@ export function configurePage({ lang, url, mediaflow, manifest }: Opts) {
     `<label><input type="checkbox" name="sources" value="zaluknij"${checked('zaluknij')}><b>zaluknij.cc</b><small>${t.films}</small></label>`,
     ...[['cda.pl', t.free], ['filman.cc', t.films]].map(([n, d]) => `<label class="soon"><input type="checkbox" disabled><b>${n}</b><small>${d} · ${t.soon}</small></label>`),
   ].join('');
-  // a hosting that cannot work here is not offered: it stays out of `hostsOff` and works once MediaFlow is set up
   const row = (h: string, direct: boolean) => {
-    const ok = direct || mediaflow;
+    const ok = usable(mediaflow).includes(h);
     const box = `<input type="checkbox" name="hosts" value="${esc(h)}"${ok ? (!submitted || on.includes(h) ? ' checked' : '') : ' disabled'} aria-label="${esc(h)}">`;
     return `<tr><td>${box}</td><td>${esc(h)}</td><td>${direct ? t.direct : t.proxy}</td><td><span class="${ok ? 'ok' : 'no'}">${ok ? t.ok : t.no}</span></td></tr>`;
   };

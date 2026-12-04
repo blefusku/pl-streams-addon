@@ -3,10 +3,10 @@ import { decrypt, decryptConfig, encrypt, encryptConfig, type Config } from './c
 import { cloudflareClient } from './cloudflare.ts';
 import { findTitle, type Title } from './tmdb.ts';
 import { zaluknij } from './zaluknij.ts';
-import type { Ctx, Link, Source } from './source.ts';
-import { extract, extractorFor, lazyUrl, MEDIAFLOW_HOSTS } from './mediaflow.ts';
-import { directFor, DIRECT_HOSTS } from './direct.ts';
-import { configurePage, pickLang } from './configure.ts';
+import type { Ctx, Link, Query, Source } from './source.ts';
+import { extract, extractorFor, lazyUrl } from './mediaflow.ts';
+import { directFor } from './direct.ts';
+import { configurePage, hostsOff, pickLang } from './configure.ts';
 import { readFileSync } from 'node:fs';
 
 export type Env = {
@@ -128,9 +128,9 @@ export function createApp(deps: Deps) {
   const orEmpty = (long: number) => (v: unknown) => (v && (!Array.isArray(v) || v.length) ? long : TTL.empty);
 
   /** One source end to end: links → hosting filter → extraction → streams. */
-  async function sourceStreams(s: Source, t: Title, id: string, cfg: Config, ctx: Ctx, base: string) {
-    const [, season, episode] = id.split(':');
-    const links = await s.links(season ? { title: t, season: Number(season), episode: Number(episode) } : { title: t }, ctx);
+  async function sourceStreams(s: Source, q: Query, id: string, cfg: Config, ctx: Ctx, base: string) {
+    const t = q.title;
+    const links = await s.links(q, ctx);
     // AIOStreams marks URLs ending in .m3u8 as live (no seeking): hand out an addon redirect, stream URL encrypted
     // HLS gets an ISM-style suffix: ExoPlayer reads it as HLS (WuPlay error 3003 and stutter without a hint),
     // AIOStreams' live check (path ends in .m3u8) misses it
@@ -170,34 +170,41 @@ export function createApp(deps: Deps) {
     const started = Date.now();
     const signal = AbortSignal.timeout(deps.budgetMs ?? 6500);
     const deadline = new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(new Error('request budget exceeded')), { once: true }));
-    const imdb = id.split(':')[0];
-    let t: Title | null;
+    const [imdb, season, episode] = id.split(':');
+    const logStream = (list: unknown[], sources = {}) =>
+      log({ msg: 'stream', id, streams: list.length, sources, ms: { tmdb: 0, search: 0, links: 0, extract: 0, ...ms, total: Date.now() - started } });
+    let title: Title | null;
     try {
-      t = await Promise.race([cached(`title:${imdb}`, orEmpty(TTL.page), () => time('tmdb', () => findTitle(deps.fetch, env.TMDB_API_KEY, imdb, signal))), deadline]);
+      title = await Promise.race([
+        cached(`title:${imdb}`, orEmpty(TTL.page), async () => {
+          const t = await time('tmdb', () => findTitle(deps.fetch, env.TMDB_API_KEY, imdb, signal));
+          if (!t) log({ msg: 'tmdb: unknown id', imdb });
+          else if (!t.year) log({ msg: 'tmdb: unknown year, matching by title only', imdb });
+          return t;
+        }),
+        deadline,
+      ]);
     } catch (e) {
       log({ msg: 'stream lookup failed', id, error: String(e), ms });
       return [];
     }
-    if (!t) log({ msg: 'tmdb: unknown id', imdb });
-    else if (t.type !== type) log({ msg: 'tmdb: type mismatch', imdb, requested: type, found: t.type });
-    else if (!t.year) log({ msg: 'tmdb: unknown year, matching by title only', imdb });
-    const title = t?.type === type ? t : null;
+    if (title && title.type !== type) log({ msg: 'tmdb: type mismatch', imdb, requested: type, found: title.type });
+    if (!title || title.type !== type) return logStream([]), [];
+    const q: Query = season ? { title, season: Number(season), episode: Number(episode) } : { title };
     // each source races the budget alone: a slow or broken site drops only its own streams
     const per = await Promise.all(
       chosen.map((s) => {
-        if (!title) return [];
         const ctx: Ctx = {
           signal,
           time,
           log: (e) => log({ source: s.name, id, ...e }),
           cached: (key, ttl, fn) => cached(`${s.name}:${key}`, orEmpty(TTL[ttl]), fn),
         };
-        return Promise.race([sourceStreams(s, title, id, cfg, ctx, base), deadline]).catch((e) => (ctx.log({ msg: 'source failed', error: String(e) }), []));
+        return Promise.race([sourceStreams(s, q, id, cfg, ctx, base), deadline]).catch((e) => (ctx.log({ msg: 'source failed', error: String(e) }), []));
       }),
     );
     const list = per.flat();
-    const counts = Object.fromEntries(chosen.map((s, i) => [s.name, per[i].length]));
-    log({ msg: 'stream', id, streams: list.length, sources: counts, ms: { tmdb: 0, search: 0, links: 0, extract: 0, ...ms, total: Date.now() - started } });
+    logStream(list, Object.fromEntries(chosen.map((s, i) => [s.name, per[i].length])));
     return list;
   }
 
@@ -207,11 +214,8 @@ export function createApp(deps: Deps) {
 
   function configure(req: IncomingMessage, url: URL) {
     const chosen = url.searchParams.getAll('sources');
-    // only the form names hostings; a link with sources only (no form) keeps every hosting on
-    const shown = [...DIRECT_HOSTS, ...(env.MEDIAFLOW_URL ? MEDIAFLOW_HOSTS : [])];
-    const on = url.searchParams.getAll('hosts');
-    const hostsOff = url.searchParams.has('submitted') ? shown.filter((h) => !on.includes(h)) : [];
-    const manifest = chosen.length ? `${publicBase(req)}/${encryptConfig({ sources: chosen, hostsOff }, env.SECRET_KEY)}/manifest.json` : '';
+    const off = hostsOff(url, Boolean(env.MEDIAFLOW_URL));
+    const manifest = chosen.length ? `${publicBase(req)}/${encryptConfig({ sources: chosen, hostsOff: off }, env.SECRET_KEY)}/manifest.json` : '';
     const lang = pickLang(url.searchParams.get('lang'), req.headers['accept-language']);
     return configurePage({ lang, url, mediaflow: Boolean(env.MEDIAFLOW_URL), manifest });
   }
