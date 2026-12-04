@@ -19,7 +19,8 @@ async function post(f: typeof fetch, url: string, type: string, body: string, si
 const BYSE = /^byse[a-z]+\.com$/;
 const WRAPPER = 'streamlyplayero.online';
 // mfw09.org: ekino links (play.ekino.link) end there (PLS-8 triage); serves the Byse API itself (checked live 2026-12-04)
-const BYSE_HOSTS = ['mfw09.org', WRAPPER];
+// filemoon.sx/.to: Byse frontend (vestroiakr), the same API end to end (PLS-15, 6/6 links live 2026-12-04)
+const BYSE_HOSTS = ['mfw09.org', 'filemoon.sx', 'filemoon.to', WRAPPER];
 /** Hosting family of an embed hostname: `byse` for every Byse domain, else the hostname. */
 export const family = (hostname: string) => (BYSE.test(hostname) || BYSE_HOSTS.includes(hostname) ? 'byse' : hostname);
 /** Byse video code: the segment after `/e/` or `/d/` (wrapper URLs too). */

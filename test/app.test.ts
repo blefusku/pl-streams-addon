@@ -1132,7 +1132,7 @@ const byseLink = (embedUrl: string, service = 'zaluknij'): Link => ({ embedUrl, 
  */
 const byseWeb = (o: { playback?: 'straight' | 'reversed'; difficulty?: number } = {}): Route => (u) => {
   if (u.hostname === 'streamlyplayero.online') return html(fx('byse/streamlyplayero-wrapper-9mykkatswdzr.html'));
-  if (/^byse[a-z]+\.com$/.test(u.hostname) && u.pathname.endsWith('/embed/details')) return json(fx('byse/details-fj1g52yrzdjf.json'));
+  if (/^(byse[a-z]+\.com|filemoon\.(sx|to))$/.test(u.hostname) && u.pathname.endsWith('/embed/details')) return json(fx('byse/details-fj1g52yrzdjf.json'));
   if (u.hostname !== 'fpgvjbo5k8c8rd.org') return;
   const step = u.pathname.split('/').pop()!;
   if (step === 'playback') return json(fx(`byse/playback-${o.playback ?? 'straight'}.json`));
@@ -1151,6 +1151,14 @@ test('Byse: recorded playback decrypts with the straight and the reversed key or
     assert.ok(s.calls.some((c) => c.href === `https://${new URL(embed).hostname}/api/videos/fj1g52yrzdjf/embed/details`));
     assert.ok(s.calls.some((c) => c.href === url), 'master playlist probed');
   }
+});
+
+test('FileMoon (filemoon.sx, filemoon.to) is a Byse frontend: its links resolve through the Byse extractor, labelled byse (PLS-15)', async () => {
+  const links = [byseLink('https://filemoon.sx/d/fj1g52yrzdjf'), byseLink('https://filemoon.to/d/fj1g52yrzdjf', 'obejrzyj')];
+  const s = await start(web(byseWeb()), { env: noMediaflowEnv(), sources: [source('zaluknij', async () => [links[0]]), source('obejrzyj', async () => [links[1]])], ...byseSlow });
+  const list = await streams(s, 'tt1375666', 'movie', ['zaluknij', 'obejrzyj']);
+  assert.deepEqual(list.map((x) => x.description).sort(), ['Lektor PL · 720p · obejrzyj.to · byse', 'Lektor PL · 720p · zaluknij.cc · byse']);
+  assert.equal((await target(list[0].url)).href, BYSE_STRAIGHT);
 });
 
 test('Byse: 428 on playback, an image captcha, a PoW over the cap or a dead master drop the link, logged, 200', async () => {
