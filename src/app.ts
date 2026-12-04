@@ -5,6 +5,7 @@ import { findTitle, type Title } from './tmdb.ts';
 import { zaluknij } from './zaluknij.ts';
 import { obejrzyj } from './obejrzyj.ts';
 import { serialevip } from './serialevip.ts';
+import { bajeczki } from './bajeczki.ts';
 import { filman } from './filman.ts';
 import { SITES, type Ctx, type Link, type Query, type Source } from './source.ts';
 import { extract, extractorFor, lazyUrl, proxyUrl } from './mediaflow.ts';
@@ -47,7 +48,7 @@ const manifest = (base: string) => ({
   id: 'pl.streams',
   version: '0.1.0',
   name: 'PL Streams',
-  description: 'Streams from Polish sites (zaluknij.cc, obejrzyj.to, seriale.vip, filman.cc): direct hostings, more with MediaFlow Proxy',
+  description: 'Streams from Polish sites (zaluknij.cc, obejrzyj.to, seriale.vip, filman.cc, bajeczki24.pl): direct hostings, more with MediaFlow Proxy',
   resources: ['stream'],
   types: ['movie', 'series'],
   idPrefixes: ['tt'],
@@ -140,6 +141,7 @@ export function createApp(deps: Deps) {
     obejrzyj(deps.fetch),
     serialevip(deps.fetch),
     filman({ fetch: deps.fetch, dataDir: env.DATA_DIR, secret: env.SECRET_KEY }),
+    bajeczki(deps.fetch),
   ];
   const mf = {
     fetch: deps.fetch,

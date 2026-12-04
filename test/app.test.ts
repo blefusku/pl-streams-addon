@@ -1285,3 +1285,27 @@ test('breaker strikes: not from a request whose limit is below the default', asy
   await ask('');
   assert.equal(calls, 4, 'the default limit still strikes: skipped');
 });
+
+// ---- PLS-13: bajeczki24.pl ----
+
+const bajeczkiWeb: Route = (u) => {
+  if (u.pathname.endsWith('/find/tt27675583')) return tmdbFind('movie', 1081676, 'Znachor', 'Znachor', '2023-09-22');
+  if (u.hostname === 'api.bajeczki24.pl') return json(fx('bajeczki/search-znachor.json'));
+  if (u.hostname !== 'bajeczki24.pl') return;
+  const file = { '/glowna/': 'home-glowna.html', '/_assets/Search.C60eD4CL.js': 'Search.C60eD4CL.js', '/filmy/obyczajowe/znachor/': 'movie-znachor.html' }[u.pathname];
+  return file ? html(fx(`bajeczki/${file}`)) : html('not found', 404);
+};
+
+test('bajeczki24.pl: Znachor (2023) → title page iframe → Byse stream; Byse down → empty list, logged, 200', async () => {
+  const s = await start(web((u, i) => bajeczkiWeb(u, i) ?? byseWeb()(u, i)), { env: noMediaflowEnv(), ...byseSlow });
+  const list = await streams(s, 'tt27675583', 'movie', ['bajeczki']);
+  assert.deepEqual(list.map((x) => x.description), ['PL · SD · bajeczki24.pl · byse']);
+  assert.equal((await target(list[0].url)).href, BYSE_STRAIGHT);
+  assert.ok(s.calls.some((c) => c.href === 'https://bysesukior.com/api/videos/2ot66w047b9d/embed/details'));
+
+  const down = await start(web((u, i) => (/byse/.test(u.hostname) ? html('<title>502 Bad Gateway</title>', 502) : bajeczkiWeb(u, i))), { env: noMediaflowEnv(), ...byseSlow });
+  const res = await down.get(`${(await configUrl(down.base, ['bajeczki'])).replace(down.base, '')}/stream/movie/tt27675583.json`);
+  assert.equal(res.status, 200);
+  assert.deepEqual((await res.json()).streams, []);
+  assert.ok(errors(down).some((x) => /byse \/api\/videos\/2ot66w047b9d\/embed\/details 502/.test(x)), errors(down).join());
+});
