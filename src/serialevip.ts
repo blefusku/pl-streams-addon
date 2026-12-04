@@ -14,7 +14,7 @@ const decode = (s: string) => s.replace(/&#(\d+);/g, (_, n) => String.fromCodePo
 /** Release quality the title page states: `cam` (CAM, TS, Kino), a resolution, or '' when vague (`HD`) or missing. */
 export function pageQuality(html: string) {
   const label = decode(html.match(/pmovie__quality[^>]*>[^<]*<div>([^<]*)/)?.[1] ?? '');
-  if (/\b(cam|ts|kino)\b/i.test(label)) return 'cam';
+  if (/\b(hd)?(cam|ts)\b|\bkino\b|telesync/i.test(label)) return 'cam';
   if (/\b(4k|uhd)\b/i.test(label)) return '2160p';
   return label.match(/\b\d{3,4}p\b/i)?.[0].toLowerCase() ?? '';
 }

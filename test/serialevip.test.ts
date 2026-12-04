@@ -229,7 +229,7 @@ test('title page quality: CAM/Kino or TS makes every link `cam`, a resolution is
 test('pageQuality: CAM, TS, Kino as words are `cam`; 4K/UHD 2160p; a resolution as is; vague or missing is empty', () => {
   const page = (label: string) => fx('serialevip/title-diuna-2021.html').replace('<div>HD</div>', `<div>${label}</div>`);
   const cases: Record<string, string> = {
-    'CAM/Kino': 'cam', TS: 'cam', 'kino': 'cam', 'Wersja kinowa': '', Shorts: '', HD: '', '4K': '2160p', UHD: '2160p', '720p': '720p', '1080P': '1080p',
+    'CAM/Kino': 'cam', TS: 'cam', HDTS: 'cam', HDCAM: 'cam', Telesync: 'cam', 'kino': 'cam', 'Wersja kinowa': '', Shorts: '', HD: '', '4K': '2160p', UHD: '2160p', '720p': '720p', '1080P': '1080p',
   };
   for (const [label, want] of Object.entries(cases)) assert.equal(pageQuality(page(label)), want, label);
   assert.equal(pageQuality(fx('serialevip/title-the-odyssey-2026.html')), 'cam');
