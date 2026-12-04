@@ -145,3 +145,22 @@ Recorded on 2026-12-04 from a Mac (home IP) with curl, User-Agent `Kodi/21.0`, l
 | `token-404.json` | `GET /link/token?link_id=1` | HTTP 404 `{"ok":false,"error":"Link nie istnieje"}` |
 | `embed-6863338.html` | the tmp-url.pro URL from the token | `_e`, `_a`, `_b`, `_c`: `atob(_e)` XOR `_a+_b+_c` = `https://voe.sx/e/s7qividxwlwf` |
 | `embed-6861715.html`, `embed-6863332.html`, `embed-6861711.html` | same for the other Incepcja links | `vidmoly.biz/embed-…`, `myvidplay.com/e/…` (doodstream), `savefiles.com/e/…` |
+
+## byse/
+
+Recorded on 2026-12-04 from this Mac (home IP). The wrapper page with curl and a desktop Chrome User-Agent; the API with
+the addon's own extractor (`src/direct.ts`) through a logging `fetch`, link `https://bysezoxexe.com/d/fj1g52yrzdjf`.
+Scrubbed: `asn=` in the stream URL → `0`; the AES-GCM payload is re-encrypted with the recorded key and IV after that edit,
+so it still decrypts (no client IP anywhere). `challenge`, `attest`, `captcha`, `verify` come from one run, the two
+playbacks from two runs.
+
+| File | Request | What it shows |
+|---|---|---|
+| `streamlyplayero-wrapper-9mykkatswdzr.html` | `GET https://streamlyplayero.online/e/9mykkatswdzr/project-hail-mary-2026-…` (obejrzyj.to link) | wrapper page: `<iframe src="https://bysekoze.com/e/9mykkatswdzr/project-hail-mary">`; its `/api/…` answers HTML |
+| `details-fj1g52yrzdjf.json` | `GET https://bysezoxexe.com/api/videos/fj1g52yrzdjf/embed/details` | `embed_frame_url` on a random domain (`https://fpgvjbo5k8c8rd.org/s4h1z/fj1g52yrzdjf`) |
+| `challenge.json` | `POST {frame origin}/api/videos/access/challenge` | `nonce`, `challenge_id` |
+| `attest.json` | `POST {frame origin}/api/videos/access/attest` (fresh ECDSA P-256 key, signed nonce) | `token`, `viewer_id`, `device_id`, `confidence` 0.43 |
+| `captcha.json` | `POST {frame origin}/api/videos/fj1g52yrzdjf/embed/captcha` | plain PoW: `pow_nonce`, `pow_difficulty` 16, `algorithm` `sha256-leading-zero-bits` (the hash is not SHA-256) |
+| `verify.json` | `POST {frame origin}/api/videos/fj1g52yrzdjf/embed/captcha/verify` | `status: ok` + captcha `token`; a wrong solution is HTTP 200 `{"status":"error","reason":"pow_failed"}` |
+| `playback-straight.json` | `POST {frame origin}/api/videos/fj1g52yrzdjf/embed/playback` | `version` 3: 16-byte `key_parts` at 2 and 27, key = straight order |
+| `playback-reversed.json` | same, another run | `version` 19: 16-byte parts at 11 and 18, key = reversed order |

@@ -513,6 +513,8 @@ test('a /proxy/stream link whose probe answers 403 is dropped', async () => {
 
 // ---- direct hostings (PLS-6) ----
 
+const errors = (s: Awaited<ReturnType<typeof start>>) => s.logs.filter((l) => (l as { msg?: string }).msg === 'extract failed').map((l) => (l as { error: string }).error);
+
 function noMediaflowEnv(): Env {
   const { MEDIAFLOW_URL, MEDIAFLOW_PUBLIC_URL, MEDIAFLOW_PASSWORD, ...rest } = solvedEnv();
   return rest;
@@ -552,17 +554,15 @@ test('direct hosting error or a page without a stream URL drops the link and log
     u.hostname === 'savefiles.com' ? html('<html>File was deleted</html>') : u.hostname === 'vidara.to' ? json('{"error":"x"}', 404) : undefined;
   const s = await start(web(broken), { env: noMediaflowEnv() });
   assert.deepEqual(await streams(s, 'tt1160419'), []);
-  const errors = s.logs.filter((l) => (l as { msg?: string }).msg === 'extract failed').map((l) => (l as { error: string }).error);
-  assert.ok(errors.some((e) => /savefiles: no sources/.test(e)));
-  assert.ok(errors.some((e) => /vidara\.to 404/.test(e)));
+  assert.ok(errors(s).some((e) => /savefiles: no sources/.test(e)));
+  assert.ok(errors(s).some((e) => /vidara\.to 404/.test(e)));
 });
 
 test('a direct stream URL that answers 404 (deleted file, API still gives a URL) is dropped', async () => {
   const dead: Route = (u) => (u.hostname.endsWith('s1q2105.com') ? html('<h1>404 Not Found</h1>', 404) : undefined);
   const s = await start(web(dead), { env: noMediaflowEnv() });
   assert.deepEqual((await streams(s, 'tt1160419')).map((x) => x.description.split(' · ').at(-1)), ['savefiles.com']);
-  const errors = s.logs.filter((l) => (l as { msg?: string }).msg === 'extract failed').map((l) => (l as { error: string }).error);
-  assert.ok(errors.some((e) => /vidara\.to: stream 404/.test(e)), errors.join());
+  assert.ok(errors(s).some((e) => /vidara\.to: stream 404/.test(e)), errors(s).join());
 });
 
 test('vidara on an s*-s1001604 server (Range from offset 0, players fail) is dropped, never probed', async () => {
@@ -570,8 +570,7 @@ test('vidara on an s*-s1001604 server (Range from offset 0, players fail) is dro
     u.href === 'https://vidara.to/api/stream' ? json(fx('direct/vidara-stream-200.json').replace('s8-s251300.s1q2105.com', 's12-s1001604.97bf1.com')) : undefined;
   const s = await start(web(broken), { env: noMediaflowEnv() });
   assert.deepEqual((await streams(s, 'tt1160419')).map((x) => x.description.split(' · ').at(-1)), ['savefiles.com']);
-  const errors = s.logs.filter((l) => (l as { msg?: string }).msg === 'extract failed').map((l) => (l as { error: string }).error);
-  assert.ok(errors.some((e) => /vidara: broken server s12-s1001604\.97bf1\.com/.test(e)), errors.join());
+  assert.ok(errors(s).some((e) => /vidara: broken server s12-s1001604\.97bf1\.com/.test(e)), errors(s).join());
   assert.ok(!s.calls.some((c) => c.hostname.endsWith('97bf1.com')));
 });
 
@@ -629,7 +628,7 @@ test('configure page without MediaFlow: only direct hostings work', async () => 
   const { base } = await start(undefined, { env: noMf });
   const html = await page(base, '?lang=en');
   assert.match(html, /MediaFlow: none/);
-  assert.match(html, /Only direct hostings will work: savefiles\.com, vidara\.to, vidneo\.cc, fsst\.online, secvideo1\.online, vidara\.so\./);
+  assert.match(html, /Only direct hostings will work: savefiles\.com, vidara\.to, vidneo\.cc, fsst\.online, byse, secvideo1\.online, vidara\.so\./);
   assert.match(html, /voe\.sx<\/td><td>via MediaFlow<\/td><td><span class="no">needs MediaFlow/);
   assert.match(html, /vidara\.to<\/td><td>direct<\/td><td><span class="ok">works/);
   assert.match(await page(base, '?lang=pl'), /MediaFlow: brak/);
@@ -821,18 +820,15 @@ test('vidneo: dead master playlist or an embed page without one drops the link, 
   const dead: Route = (u) => (u.pathname.startsWith('/hls/') ? html('not found', 404) : u.pathname === '/e/gone' ? html('<html>404</html>') : undefined);
   const s = await start(web(dead), { env: noMediaflowEnv(), sources: [source('obejrzyj', async () => [vidneoLink('7urSq3rR2zH', 'PL', '1080p'), vidneoLink('gone', 'PL', '1080p')])] });
   assert.deepEqual(await streams(s, 'tt1375666', 'movie', ['obejrzyj']), []);
-  const errors = s.logs.filter((l) => (l as { msg?: string }).msg === 'extract failed').map((l) => (l as { error: string }).error);
-  assert.ok(errors.some((e) => /vidneo\.cc: stream 404/.test(e)), errors.join());
-  assert.ok(errors.some((e) => /vidneo: no master playlist/.test(e)), errors.join());
+  assert.ok(errors(s).some((e) => /vidneo\.cc: stream 404/.test(e)), errors(s).join());
+  assert.ok(errors(s).some((e) => /vidneo: no master playlist/.test(e)), errors(s).join());
 });
 
-test('obejrzyj is a default source: configure checkbox, streams by imdb match, Byse links skipped', async () => {
+test('obejrzyj is a default source: configure checkbox, streams by imdb match', async () => {
   const s = await start(web(), { env: noMediaflowEnv() });
   assert.match(await page(s.base, '?lang=pl'), /value="obejrzyj" checked><b>obejrzyj\.to/);
   const list = await streams(s, 'tt1160419', 'movie', ['obejrzyj']);
-  assert.deepEqual(list.map((x) => x.description), ['Lektor PL · 1080p · obejrzyj.to · vidara.to']);
-  const skipped = s.logs.find((l) => (l as { msg?: string }).msg === 'no extractor, skipped') as { source: string; hostings: string[] };
-  assert.deepEqual([skipped.source, skipped.hostings], ['obejrzyj', ['streamlyplayero.online']]);
+  assert.deepEqual(list.map((x) => x.description), ['Lektor PL · 1080p · obejrzyj.to · vidara.to']); // the Byse link fails: no Byse in web()
   assert.ok(!s.calls.some((c) => c.hostname === 'zaluknij.cc'), 'only the chosen source runs');
 });
 
@@ -1077,4 +1073,124 @@ test('filman versions and qualities in stream labels: PL, Napisy_Tansl, Lektor_A
   assert.deepEqual(list.map((x) => x.description), ['PL · 720p · filman.cc · vidara.to', 'Napisy PL (auto) · 1080p · filman.cc · vidara.to', 'Lektor PL AI · 720p · filman.cc · vidara.to']);
   assert.match(list[1].behaviorHints.filename as string, /1080p\.WEB-DL\.WERSJA\.NAPISY\.mp4$/);
   assert.match(list[2].behaviorHints.filename as string, /720p\.WEB-DL\.PL\.LEKTOR\.AI\.mp4$/);
+});
+
+// ---- PLS-12: Byse ----
+
+const BYSE_STRAIGHT = 'https://edge1-moscow-sprintcdn.owphbf24.com/hls2/04/11860/fj1g52yrzdjf_x/master.m3u8?t=4m7go5VeOG71Jw2FirCXpstQ4j9KKQHowAWl2BQvSmo&s=1796383123&e=10800&f=59304232&srv=1050&asn=0&sp=5500&p=0';
+const BYSE_REVERSED = 'https://edge1-moscow-sprintcdn.owphbf24.com/hls2/04/11860/fj1g52yrzdjf_x/master.m3u8?t=Trl297yA--91d_88_yy7Vrl-Wc3LFV4ZA7RbBbiyhWY&s=1796383132&e=10800&f=59304232&srv=1050&asn=0&sp=5500&p=0';
+const byseLink = (embedUrl: string, service = 'zaluknij'): Link => ({ embedUrl, hosting: new URL(embedUrl).hostname, version: 'Lektor', quality: 'wysoka', service });
+
+/**
+ * Recorded Byse API (bysezoxexe.com/d/fj1g52yrzdjf): details on any Byse domain, the rest on the frame host; any
+ * streamlyplayero.online page is the recorded wrapper. The fake server does not check the PoW; `difficulty` overrides
+ * the recorded 16 to keep tests fast.
+ */
+const byseWeb = (o: { playback?: 'straight' | 'reversed'; difficulty?: number } = {}): Route => (u) => {
+  if (u.hostname === 'streamlyplayero.online') return html(fx('byse/streamlyplayero-wrapper-9mykkatswdzr.html'));
+  if (/^byse[a-z]+\.com$/.test(u.hostname) && u.pathname.endsWith('/embed/details')) return json(fx('byse/details-fj1g52yrzdjf.json'));
+  if (u.hostname !== 'fpgvjbo5k8c8rd.org') return;
+  const step = u.pathname.split('/').pop()!;
+  if (step === 'playback') return json(fx(`byse/playback-${o.playback ?? 'straight'}.json`));
+  if (step === 'captcha') return json(JSON.stringify({ ...JSON.parse(fx('byse/captcha.json')), pow_difficulty: o.difficulty ?? 4 }));
+  return json(fx(`byse/${step}.json`));
+};
+const byseSlow = { extractTimeoutMs: 10_000, budgetMs: 15_000 }; // real PoW (difficulty 16) takes ~1.5 s
+
+test('Byse: recorded playback decrypts with the straight and the reversed key order; any byse*.com domain; probed; labelled byse', async () => {
+  for (const [playback, embed, url] of [['straight', 'https://bysezoxexe.com/d/fj1g52yrzdjf', BYSE_STRAIGHT], ['reversed', 'https://bysenowa.com/e/fj1g52yrzdjf', BYSE_REVERSED]] as const) {
+    const s = await start(web(byseWeb({ playback, difficulty: 16 })), { env: noMediaflowEnv(), sources: [source('zaluknij', async () => [byseLink(embed)])], ...byseSlow });
+    const list = await streams(s, 'tt1375666');
+    assert.deepEqual(list.map((x) => x.description), ['Lektor PL · 720p · zaluknij.cc · byse'], playback);
+    assert.equal(list[0].behaviorHints.bingeGroup, 'plstreams-zaluknij-Lektor PL-byse');
+    assert.equal((await target(list[0].url)).href, url);
+    assert.ok(s.calls.some((c) => c.href === `https://${new URL(embed).hostname}/api/videos/fj1g52yrzdjf/embed/details`));
+    assert.ok(s.calls.some((c) => c.href === url), 'master playlist probed');
+  }
+});
+
+test('Byse: 428 on playback, an image captcha, a PoW over the cap or a dead master drop the link, logged, 200', async () => {
+  const broken: Route = (u) => {
+    if (u.pathname === '/api/videos/gone/embed/playback') return json('{"error":"attestation required"}', 428);
+    if (u.pathname === '/api/videos/img/embed/captcha') return json('{"type":"image","images":["a","b"],"captcha_token":"x"}');
+    if (u.pathname === '/api/videos/hard/embed/captcha') return json(JSON.stringify({ ...JSON.parse(fx('byse/captcha.json')), pow_difficulty: 40 }));
+    if (u.hostname.endsWith('owphbf24.com')) return html('not found', 404);
+  };
+  const links = ['gone', 'img', 'hard', 'dead'].map((c) => byseLink(`https://bysezoxexe.com/d/${c}`));
+  const s = await start(web((u, i) => broken(u, i) ?? byseWeb()(u, i)), { env: noMediaflowEnv(), sources: [source('zaluknij', async () => [...links, vidaraLink('zaluknij')])] });
+  assert.deepEqual((await streams(s, 'tt1375666')).map((x) => x.description), ['Lektor PL · 720p · zaluknij.cc · vidara.to']);
+  const e = errors(s);
+  assert.equal(e.length, 4, e.join());
+  assert.ok(e.some((x) => /byse \/api\/videos\/gone\/embed\/playback 428/.test(x)), e.join());
+  assert.ok(e.some((x) => /byse: not a PoW captcha/.test(x)), e.join());
+  assert.ok(e.some((x) => /byse: PoW difficulty 40 over the cap/.test(x)), e.join());
+  assert.ok(e.some((x) => /byse: stream 404/.test(x)), e.join());
+});
+
+test('Byse: a 502 from the origin is retried', async () => {
+  let n = 0;
+  const flaky: Route = (u) => (u.pathname.endsWith('/embed/details') && n++ === 0 ? html('<title>502 Bad Gateway</title>', 502) : undefined);
+  const s = await start(web((u, i) => flaky(u, i) ?? byseWeb()(u, i)), { env: noMediaflowEnv(), sources: [source('zaluknij', async () => [byseLink('https://bysezoxexe.com/d/fj1g52yrzdjf')])], ...byseSlow });
+  assert.equal((await streams(s, 'tt1375666')).length, 1);
+  assert.equal(n, 2);
+});
+
+test('obejrzyj.to Byse wrapper: the iframe names the Byse domain; a wrapper page without one drops the link, logged', async () => {
+  const hailMary: Route = (u, init) => {
+    if (u.pathname.endsWith('/find/tt12042730')) return tmdbFind('movie', 3, 'Projekt Hail Mary', 'Project Hail Mary', '2026-03-20');
+    if (u.hostname !== 'obejrzyj.to' || new Headers(init.headers).get('referer') !== 'https://obejrzyj.to/') return;
+    if (decodeURIComponent(u.pathname) === '/api/v1/search/Projekt Hail Mary') return json(fx('obejrzyj/search-projekt-hail-mary.json'));
+    if (u.pathname === '/api/v1/titles/57459') return json(fx('obejrzyj/title-57459-projekt-hail-mary.json'));
+  };
+  const s = await start(web((u, i) => hailMary(u, i) ?? byseWeb()(u, i)), { env: noMediaflowEnv(), ...byseSlow });
+  const list = await streams(s, 'tt12042730', 'movie', ['obejrzyj']);
+  assert.deepEqual(list.map((x) => x.description), ['Lektor PL · 1080p · obejrzyj.to · byse', 'Napisy PL · 1080p · obejrzyj.to · vidara.to']);
+  assert.equal((await target(list[0].url)).href, BYSE_STRAIGHT);
+  assert.ok(s.calls.some((c) => c.href === 'https://bysekoze.com/api/videos/9mykkatswdzr/embed/details'));
+  assert.ok(!s.calls.some((c) => c.hostname === 'streamlyplayero.online' && c.pathname.startsWith('/api/')), 'the wrapper host has no API');
+
+  const bare = await start(web((u) => (u.hostname === 'streamlyplayero.online' ? html('<html><body>File not found</body></html>') : undefined)), {
+    env: noMediaflowEnv(), sources: [source('obejrzyj', async () => [byseLink('https://streamlyplayero.online/e/abc/x', 'obejrzyj')])],
+  });
+  assert.deepEqual(await streams(bare, 'tt1375666', 'movie', ['obejrzyj']), []);
+  assert.ok(errors(bare).some((x) => /byse: no iframe in the wrapper page/.test(x)), errors(bare).join());
+});
+
+test('configure lists byse once; byse unchecked drops Byse links of every domain before extraction', async () => {
+  const links = [byseLink('https://bysezoxexe.com/d/fj1g52yrzdjf'), byseLink('https://streamlyplayero.online/e/9mykkatswdzr/x'), vidaraLink('zaluknij')];
+  const s = await start(web(byseWeb()), { env: noMediaflowEnv(), sources: [source('zaluknij', async () => links)] });
+  const html = await page(s.base, '?lang=en');
+  assert.equal(html.match(/value="byse"/g)?.length, 1);
+  const form = await page(s.base, '?submitted=1&lang=en&sources=zaluknij&hosts=vidara.to');
+  const cfg = form.match(/http:\/\/[^"<\s]+\/([^/]+)\/manifest\.json/)![1];
+  assert.ok(decryptConfig(cfg, 'test-secret')!.hostsOff.includes('byse'));
+  const list = (await (await fetch(`${s.base}/${cfg}/stream/movie/tt1375666.json`)).json()).streams as { description: string }[];
+  assert.deepEqual(list.map((x) => x.description), ['Lektor PL · 720p · zaluknij.cc · vidara.to']);
+  assert.ok(!s.calls.some((c) => /byse|streamlyplayero/.test(c.hostname)));
+});
+
+test('a slow Byse extraction keeps the source in time and fills the cache: the next request gets the Byse stream', async () => {
+  let probed!: () => void;
+  const done = new Promise<void>((r) => (probed = r));
+  const slow: Route = async (u) => {
+    if (u.pathname.endsWith('/embed/details')) return sleep(1500).then(() => undefined);
+    if (u.hostname.endsWith('owphbf24.com')) return probed(), new Response('#EXTM3U');
+  };
+  const links = [byseLink('https://bysezoxexe.com/d/fj1g52yrzdjf'), vidaraLink('zaluknij')];
+  // per-link cap (3 s default) longer than the whole budget: the Byse wait must end before the source deadline
+  const s = await start(web(async (u, i) => (await slow(u, i)) ?? byseWeb()(u, i)), { env: noMediaflowEnv(), budgetMs: 1000, sources: [source('zaluknij', async () => links)] });
+  assert.deepEqual((await streams(s, 'tt1375666')).map((x) => x.description), ['Lektor PL · 720p · zaluknij.cc · vidara.to']);
+  assert.ok(!s.logs.some((l) => (l as { msg?: string }).msg === 'source failed'));
+  await done;
+  await sleep(10);
+  assert.deepEqual((await streams(s, 'tt1375666')).map((x) => x.description), ['Lektor PL · 720p · zaluknij.cc · byse', 'Lektor PL · 720p · zaluknij.cc · vidara.to']);
+  assert.equal(s.calls.filter((c) => c.pathname.endsWith('/embed/details')).length, 1, 'one extraction');
+});
+
+test('Byse links with one code share one extraction, whatever the domain or wrapper', async () => {
+  const links = [byseLink('https://bysezoxexe.com/d/fj1g52yrzdjf'), byseLink('https://streamlyplayero.online/e/fj1g52yrzdjf/dune-2021')];
+  const s = await start(web(byseWeb()), { env: noMediaflowEnv(), sources: [source('zaluknij', async () => links)], ...byseSlow });
+  assert.equal((await streams(s, 'tt1375666')).length, 2);
+  assert.equal(s.calls.filter((c) => c.pathname.endsWith('/embed/details')).length, 1);
+  assert.ok(!s.calls.some((c) => c.hostname === 'streamlyplayero.online'));
 });

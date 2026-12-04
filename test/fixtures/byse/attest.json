@@ -1,0 +1,9 @@
+{
+ "confidence": 0.42999999999999994,
+ "device_id": "I12MpF6ZKJIV7AqlVR2VgA",
+ "expires_at": "2026-12-04T11:28:41.549818467Z",
+ "operation": "access_attest",
+ "storage_refresh": false,
+ "token": "eyJ2aWV3ZXJfaWQiOiI1VFdzWVpFS0FWX29sZ0Y3eEQ4WHRRIiwiZGV2aWNlX2lkIjoiSTEyTXBGNlpLSklWN0FxbFZSMlZnQSIsImNvbmZpZGVuY2UiOjAuNDI5OTk5OTk5OTk5OTk5OTQsImlhdCI6MTc5NjM4MzEyMSwiZXhwIjoxNzk2MzgzNzIxfQ.DVymwzgDLBfVBUg9yDFQvoAD6QLXrbEFjc6NGjsft_8",
+ "viewer_id": "5TWsYZEKAV_olgF7xD8XtQ"
+}

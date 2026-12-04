@@ -8,9 +8,10 @@ import { serialevip } from './serialevip.ts';
 import { filman } from './filman.ts';
 import { SITES, type Ctx, type Link, type Query, type Source } from './source.ts';
 import { extract, extractorFor, lazyUrl, proxyUrl } from './mediaflow.ts';
-import { directFor, type Resolved } from './direct.ts';
+import { byseCode, directFor, family, type Resolved } from './direct.ts';
 import { configurePage, filmanAccount, hostsOff, pickLang } from './configure.ts';
 import { readFileSync } from 'node:fs';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { BlockList, isIP } from 'node:net';
 
 export type Env = {
@@ -108,8 +109,10 @@ async function formBody(req: IncomingMessage) {
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
-/** TTLs: page URLs rarely move; link lists change; extracted URLs live ≥4 h (PLS-2), keep well under. */
-const TTL = { page: 30 * 24 * HOUR, links: 3 * HOUR, extract: 30 * MIN, empty: 10 * MIN, failed: 2 * MIN };
+/** TTLs: page URLs rarely move; link lists change; extracted URLs live ≥4 h (PLS-2), keep well under; Byse URLs live 3 h (`e=10800`). */
+const TTL = { page: 30 * 24 * HOUR, links: 3 * HOUR, extract: 30 * MIN, byse: 2 * HOUR, empty: 10 * MIN, failed: 2 * MIN };
+/** A cold Byse extraction (~8 requests + PoW) outlasts the per-link cap: it runs detached from the request with this timeout. */
+const BYSE_TIMEOUT_MS = 15_000;
 /** A site that is down (timeout, lost the request budget, connection error); a parse error or a bad status is not. */
 /** How long every request skips a source after 2 strikes in a row. */
 const SKIP_MS = 2 * MIN;
@@ -163,13 +166,14 @@ export function createApp(deps: Deps) {
   /** Direct wins over MediaFlow; MediaFlow only when configured. */
   const usableLink = (l: Pick<Link, 'hosting'>) => Boolean(directFor(l) || (env.MEDIAFLOW_URL && extractorFor(l)));
   const resolve = (l: Link, signal: AbortSignal): Promise<Resolved> =>
-    directFor(l)?.(deps.fetch, l.embedUrl, AbortSignal.any([signal, AbortSignal.timeout(mf.timeoutMs)])) ?? extract(mf, l, signal);
+    directFor(l)?.(deps.fetch, l.embedUrl, l.hosting === 'byse' ? AbortSignal.timeout(BYSE_TIMEOUT_MS) : AbortSignal.any([signal, AbortSignal.timeout(mf.timeoutMs)])) ??
+    extract(mf, l, signal);
   const orEmpty = (long: number) => (v: unknown) => (v && (!Array.isArray(v) || v.length) ? long : TTL.empty);
 
   /** One source end to end: links → hosting filter → extraction → streams. */
-  async function sourceStreams(s: Source, q: Query, id: string, cfg: Config, ctx: Ctx, base: string) {
+  async function sourceStreams(s: Source, q: Query, id: string, cfg: Config, ctx: Ctx, base: string, endsAt: number) {
     const t = q.title;
-    const links = await s.links(q, ctx);
+    const links = (await s.links(q, ctx)).map((l) => ({ ...l, hosting: family(l.hosting) })); // byse*.com → byse
     // AIOStreams marks URLs ending in .m3u8 as live (no seeking): hand out an addon redirect, stream URL encrypted
     // HLS gets an ISM-style suffix: ExoPlayer reads it as HLS (WuPlay error 3003 and stutter without a hint),
     // AIOStreams' live check (path ends in .m3u8) misses it
@@ -188,11 +192,19 @@ export function createApp(deps: Deps) {
     const lazy = env.EXTRACT_MODE === 'lazy'; // MediaFlow links only; direct links are always resolved here
     const urls = await ctx.time('extract', () =>
       Promise.all(
-        usable.map((l) =>
-          lazy && !directFor(l) ? lazyUrl(mf, l) : cached(`extract:${l.embedUrl}`, (u) => (u ? TTL.extract : TTL.failed), () =>
+        usable.map((l) => {
+          if (lazy && !directFor(l)) return lazyUrl(mf, l);
+          const byse = l.hosting === 'byse';
+          // Byse: one extraction per video code, whatever the domain or wrapper
+          const code = byse && byseCode(l.embedUrl);
+          const key = code ? `byse:${code}` : l.embedUrl;
+          const job = cached(`extract:${key}`, (u) => (u ? (byse ? TTL.byse : TTL.extract) : TTL.failed), () =>
             resolve(l, ctx.signal).catch((e) => (ctx.log({ msg: 'extract failed', hosting: l.hosting, error: String(e) }), '')),
-          ),
-        ),
+          );
+          // Byse: wait the per-link cap at most, ending before the source deadline; the job keeps filling the cache
+          const wait = Math.min(mf.timeoutMs, endsAt - Date.now() - 100);
+          return byse ? Promise.race([job, sleep(wait, '' as const, { ref: false })]) : job;
+        }),
       ),
     );
     return usable.flatMap((l, i) => {
@@ -252,13 +264,13 @@ export function createApp(deps: Deps) {
           log: (e) => log({ source: s.name, id, ...e }),
           cached: (key, ttl, fn) => cached(`${s.name}:${key}`, orEmpty(TTL[ttl]), fn),
           account: cfg.accounts?.[s.name],
-          usable: (hosting) => usableLink({ hosting }),
+          usable: (hosting) => usableLink({ hosting }), // directFor knows every Byse domain
         };
         const h = health.get(s.name) ?? { fails: 0, until: 0, last: 0 };
         health.set(s.name, h);
         if (h.until > Date.now()) return ctx.log({ msg: 'source skipped', until: new Date(h.until).toISOString() }), [];
         const t0 = Date.now();
-        return Promise.race([sourceStreams(s, q, id, cfg, ctx, base), deadline]).then(
+        return Promise.race([sourceStreams(s, q, id, cfg, ctx, base, started + budget), deadline]).then(
           (list) => ((h.fails = 0), list),
           (e) => {
             ctx.log({ msg: 'source failed', error: String(e) });

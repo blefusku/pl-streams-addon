@@ -1,0 +1,7 @@
+{
+ "pow_nonce": "77d8bd35bbee4bb50efe503a727785ed",
+ "pow_difficulty": 16,
+ "pow_token": "rYFr4PYy6zzqeR0znOtgBaxYLHTOlbFeU81whFqx-bqQ6IfylcKonuL4F_Tt--ts9BJ-sq3PwJNIKphr3wFA-mbk77U4-HmvrEX3q9AERn8cC-KJkPyQv6jgYhII6IIfPxzk4b1cQSCooZyD-D2n0Bqsp2kn-j2Mj_74rpokf_TNIk9xoBCbCnpsFtzXR_bOU0oUht47vdjGSFLQ_y1E8L-jvlTEUi5eOLkXpgT1fzbDqB-Cmwik0PJo",
+ "expires_in": 1800,
+ "algorithm": "sha256-leading-zero-bits"
+}
