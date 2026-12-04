@@ -30,6 +30,7 @@ const CSS = `[hidden]{display:none!important}body{margin:0;background:#F8FAFC;fo
 a{color:#1D4ED8}button{font:inherit;cursor:pointer}
 main{max-width:800px;margin:0 auto;padding:40px 24px;display:flex;flex-direction:column;gap:28px}
 header,.nav{display:flex;justify-content:space-between;align-items:center;gap:16px}
+.nav{margin-top:24px}
 .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:20px}.right{display:flex;gap:16px;align-items:center}
 .badge,.ok,.no{font-size:13px;font-weight:600;padding:6px 12px;border-radius:999px}.ok,.no{font-size:12px;padding:4px 10px}
 .yes,.ok{background:#DCFCE7;color:#166534}.none,.no{background:#FEF3C7;color:#92400E}
