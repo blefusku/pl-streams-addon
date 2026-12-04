@@ -169,22 +169,20 @@ playbacks from two runs.
 
 Recorded 2026-12-04 from the Mac on the home network (plain curl, Chrome UA). Search requests:
 `POST https://api.bajeczki24.pl/radar/v1/multi-search` with the Bearer key from the Search bundle,
-body `{"queries":[{"indexUid":"movies-v2","q":…},{"indexUid":"tv-shows-v2","q":…}],"federation":{"offset":0,"limit":15}}`.
+a wrong key gives 403; body `{"queries":[{"indexUid":"movies-v2","q":…},{"indexUid":"tv-shows-v2","q":…}],"federation":{"offset":0,"limit":15}}`.
 
 | File | Request | What it shows |
 |---|---|---|
 | `home-glowna.html` | `GET https://bajeczki24.pl/glowna/` | `component-url="/_assets/Search.C60eD4CL.js"` (the bundle name changes with each build) |
 | `Search.C60eD4CL.js` | `GET /_assets/Search.C60eD4CL.js` | public Meilisearch key (`Authorization: Bearer …`), indexes `movies-v2`, `tv-shows-v2` |
 | `search-znachor.json` | search `Znachor` | `Znachor` 2023 `/filmy/obyczajowe/znachor/`, then a fuzzy `Uległość` 2024 |
+| `search-diuna.json` | search `Diuna` | same title twice: `Diuna` 2021 `/filmy/sci-fi/diuna/`, then `Diuna` 1984 `/filmy/przygodowe/diuna-1984/` |
+| `search-wodogrzmoty-male.json` | search `Wodogrzmoty` | one `tv-shows-v2` hit: `Wodogrzmoty Małe` 2012 `/bajki/wodogrzmoty-male/` |
+| `search-dexter.json` | search `Dexter` | `tv-shows-v2` hits `Dexter` 2006 `/seriale/dexter/` and two spin-offs, then fuzzy movies |
 | `movie-znachor.html` | `GET /filmy/obyczajowe/znachor/` | JSON-LD `Movie`: `alternateName` `Forgotten Love`, `sameAs` TMDB `movie/1081676`; iframe `bysesukior.com/e/2ot66w047b9d` |
+| `movie-diuna.html` | `GET /filmy/sci-fi/diuna/` | TMDB `movie/438631`, iframe `bysesukior.com/e/d85cn46mrq07` |
+| `movie-diuna-1984.html` | `GET /filmy/przygodowe/diuna-1984/` | TMDB `movie/841`, iframe `bysesukior.com/e/r8i25v0gkfel` |
 | `series-wodogrzmoty-male.html` | `GET /bajki/wodogrzmoty-male/` | JSON-LD `TVSeries`, `sameAs` TMDB `tv/40075` (cartoon) |
 | `episode-wodogrzmoty-male-1-1.html` | `GET /bajki/wodogrzmoty-male/1/1/` | `TVEpisode` without a TMDB link; iframe `bysesukior.com/e/38h0krrff44k` |
 | `series-dexter.html` | `GET /seriale/dexter/` | JSON-LD `TVSeries`, `sameAs` TMDB `tv/1405` |
 | `episode-dexter-1-1.html` | `GET /seriale/dexter/1/1/` | iframe `bysesukior.com/e/wewhpxkxt9qf` |
-
-Synthetic (made from the recorded files; more live search requests were not possible in the session):
-
-| File | Made from | What it shows |
-|---|---|---|
-| `search-znachor-two.json` | `search-znachor.json` | an older `Znachor` (1982, `/filmy/obyczajowe/znachor-1982/`) ranked first: same title twice; the test serves its page as `movie-znachor.html` with TMDB `movie/81708` and Byse code `old1982code` |
-| `search-wodogrzmoty-male.json`, `search-dexter.json` | the `Znachor` hit | a `tv-shows-v2` hit (`title`, `releaseYear`, `path`: the fields the Search bundle reads for both indexes) |

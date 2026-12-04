@@ -10,14 +10,11 @@ const KEY = fx('Search.C60eD4CL.js').match(/Bearer ([0-9a-f]+)/)![1];
 
 const PAGES: Record<string, string> = {
   '/glowna/': 'home-glowna.html', '/_assets/Search.C60eD4CL.js': 'Search.C60eD4CL.js',
-  '/filmy/obyczajowe/znachor/': 'movie-znachor.html',
+  '/filmy/obyczajowe/znachor/': 'movie-znachor.html', '/filmy/sci-fi/diuna/': 'movie-diuna.html', '/filmy/przygodowe/diuna-1984/': 'movie-diuna-1984.html',
   '/bajki/wodogrzmoty-male/': 'series-wodogrzmoty-male.html', '/bajki/wodogrzmoty-male/1/1/': 'episode-wodogrzmoty-male-1-1.html',
   '/seriale/dexter/': 'series-dexter.html', '/seriale/dexter/1/1/': 'episode-dexter-1-1.html',
 };
-const SEARCH: Record<string, string> = { Znachor: 'search-znachor.json', 'Wodogrzmoty Małe': 'search-wodogrzmoty-male.json', Dexter: 'search-dexter.json' };
-
-/** The older same-title page of `search-znachor-two.json`: another TMDB id and Byse code. */
-const ZNACHOR_1982 = () => fx('movie-znachor.html').replaceAll('movie/1081676', 'movie/81708').replaceAll('2ot66w047b9d', 'old1982code');
+const SEARCH: Record<string, string> = { Znachor: 'search-znachor.json', Diuna: 'search-diuna.json', 'Wodogrzmoty Małe': 'search-wodogrzmoty-male.json', Dexter: 'search-dexter.json' };
 
 /** Recorded bajeczki24.pl: Meilisearch answers `denied` (403) to any key but the one in the Search bundle. */
 function site(o: { search?: Record<string, string>; bundles?: string[]; denied?: number } = {}) {
@@ -36,7 +33,6 @@ function site(o: { search?: Record<string, string>; bundles?: string[]; denied?:
     }
     assert.equal(url.hostname, 'bajeczki24.pl');
     if (url.pathname.startsWith('/_assets/') && bundles.length) return new Response(bundles.shift());
-    if (url.pathname === '/filmy/obyczajowe/znachor-1982/') return new Response(ZNACHOR_1982());
     return PAGES[url.pathname] ? new Response(fx(PAGES[url.pathname])) : new Response('not found', { status: 404 });
   };
   return { calls, fetch: f as typeof fetch };
@@ -60,12 +56,12 @@ test('movie: search by PL title, TMDB id from JSON-LD, the page iframe is a Byse
   assert.deepEqual(s.calls, ['/glowna/', '/_assets/Search.C60eD4CL.js', 'search Znachor', '/filmy/obyczajowe/znachor/']);
 });
 
-test('two hits with the same title: the TMDB id in JSON-LD picks the page, not the search rank', async () => {
+test('two hits with the same title (Diuna 2021 and 1984): the TMDB id in JSON-LD picks the page, also with no year at TMDB', async () => {
   const { c } = ctx();
-  const links = await bajeczki(site({ search: { Znachor: 'search-znachor-two.json' } }).fetch).links({ title: ZNACHOR }, c);
-  assert.deepEqual(links.map((l) => l.embedUrl), ['https://bysesukior.com/e/2ot66w047b9d']);
-  const old = await bajeczki(site({ search: { Znachor: 'search-znachor-two.json' } }).fetch).links({ title: { ...ZNACHOR, year: 1982, tmdb: 81708 } }, c);
-  assert.deepEqual(old.map((l) => l.embedUrl), ['https://bysesukior.com/e/old1982code']);
+  for (const [year, tmdb, code] of [[2021, 438631, 'd85cn46mrq07'], [1984, 841, 'r8i25v0gkfel'], [0, 841, 'r8i25v0gkfel']] as const) {
+    const links = await bajeczki(site().fetch).links({ title: title('movie', 'Diuna', 'Dune', year, tmdb) }, c);
+    assert.deepEqual(links.map((l) => l.embedUrl), [`https://bysesukior.com/e/${code}`], `${year} ${tmdb}`);
+  }
 });
 
 test('a series request skips movie pages (paths under /filmy/)', async () => {
