@@ -1289,7 +1289,7 @@ test('breaker strikes: not from a request whose limit is below the default', asy
 // ---- PLS-13: bajeczki24.pl ----
 
 const bajeczkiWeb: Route = (u, i) => {
-  if (u.pathname.endsWith('/find/tt27675583')) return tmdbFind('movie', 1081676, 'Znachor', 'Znachor', '2023-09-22');
+  if (u.pathname.endsWith('/find/tt26596953')) return tmdbFind('movie', 1081676, 'Znachor', 'Znachor', '2023-09-22');
   if (u.pathname.endsWith('/find/tt1865718')) return tmdbFind('tv', 40075, 'Wodogrzmoty Małe', 'Gravity Falls', '2012-06-15');
   if (u.hostname === 'api.bajeczki24.pl') return json(fx(/Wodogrzmoty/.test(String(i.body)) ? 'bajeczki/search-wodogrzmoty-male.json' : 'bajeczki/search-znachor.json'));
   if (u.hostname !== 'bajeczki24.pl') return;
@@ -1302,13 +1302,13 @@ const bajeczkiWeb: Route = (u, i) => {
 
 test('bajeczki24.pl: Znachor (2023) → title page iframe → Byse stream; Byse down → empty list, logged, 200', async () => {
   const s = await start(web((u, i) => bajeczkiWeb(u, i) ?? byseWeb()(u, i)), { env: noMediaflowEnv(), ...byseSlow });
-  const list = await streams(s, 'tt27675583', 'movie', ['bajeczki']);
-  assert.deepEqual(list.map((x) => x.description), ['PL · 1080p · bajeczki24.pl · byse']);
+  const list = await streams(s, 'tt26596953', 'movie', ['bajeczki']);
+  assert.deepEqual(list.map((x) => x.description), ['PL · 720p · bajeczki24.pl · byse']);
   assert.equal((await target(list[0].url)).href, BYSE_STRAIGHT);
   assert.ok(s.calls.some((c) => c.href === 'https://bysesukior.com/api/videos/2ot66w047b9d/embed/details'));
 
   const down = await start(web((u, i) => (/byse/.test(u.hostname) ? html('<title>502 Bad Gateway</title>', 502) : bajeczkiWeb(u, i))), { env: noMediaflowEnv(), ...byseSlow });
-  const res = await down.get(`${(await configUrl(down.base, ['bajeczki'])).replace(down.base, '')}/stream/movie/tt27675583.json`);
+  const res = await down.get(`${(await configUrl(down.base, ['bajeczki'])).replace(down.base, '')}/stream/movie/tt26596953.json`);
   assert.equal(res.status, 200);
   assert.deepEqual((await res.json()).streams, []);
   assert.ok(errors(down).some((x) => /byse \/api\/videos\/2ot66w047b9d\/embed\/details 502/.test(x)), errors(down).join());
@@ -1317,6 +1317,6 @@ test('bajeczki24.pl: Znachor (2023) → title page iframe → Byse stream; Byse 
 test('bajeczki24.pl cartoon episode: tt…:1:1 → series page by TMDB tv id → episode iframe → Byse stream', async () => {
   const s = await start(web((u, i) => bajeczkiWeb(u, i) ?? byseWeb()(u, i)), { env: noMediaflowEnv(), ...byseSlow });
   const list = await streams(s, 'tt1865718:1:1', 'series', ['bajeczki']);
-  assert.deepEqual(list.map((x) => x.description), ['PL · 1080p · bajeczki24.pl · byse']);
+  assert.deepEqual(list.map((x) => x.description), ['PL · 720p · bajeczki24.pl · byse']);
   assert.ok(s.calls.some((c) => c.href === 'https://bysesukior.com/api/videos/38h0krrff44k/embed/details'));
 });

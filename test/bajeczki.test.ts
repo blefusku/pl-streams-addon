@@ -51,7 +51,7 @@ test('movie: search by PL title, TMDB id from JSON-LD, the page iframe is a Byse
   const s = site();
   const { c } = ctx();
   const links = await bajeczki(s.fetch).links({ title: ZNACHOR }, c);
-  assert.deepEqual(links, [{ embedUrl: 'https://bysesukior.com/e/2ot66w047b9d', hosting: 'bysesukior.com', version: 'PL', quality: '1080p', service: 'bajeczki' }]);
+  assert.deepEqual(links, [{ embedUrl: 'https://bysesukior.com/e/2ot66w047b9d', hosting: 'bysesukior.com', version: 'PL', quality: '720p', service: 'bajeczki' }]);
   // Uległość (2024, near year) is not read: a hit with the same name exists
   assert.deepEqual(s.calls, ['/glowna/', '/_assets/Search.C60eD4CL.js', 'search Znachor', '/filmy/obyczajowe/znachor/']);
 });
