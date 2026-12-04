@@ -1274,22 +1274,45 @@ test('configure lists byse once; byse unchecked drops Byse links of every domain
   assert.ok(!s.calls.some((c) => /byse|streamlyplayero/.test(c.hostname)));
 });
 
-test('a slow Byse extraction keeps the source in time and fills the cache: the next request gets the Byse stream', async () => {
-  let probed!: () => void;
-  const done = new Promise<void>((r) => (probed = r));
+test('a slow Byse extraction keeps the source in time: a lazy /play stream waits for it (PLS-17), the next request gets it from the cache', async () => {
   const slow: Route = async (u) => {
     if (u.pathname.endsWith('/embed/details')) return sleep(1500).then(() => undefined);
-    if (u.hostname.endsWith('owphbf24.com')) return probed(), new Response('#EXTM3U');
   };
   const links = [byseLink('https://bysezoxexe.com/d/fj1g52yrzdjf'), vidaraLink('zaluknij')];
   // per-link cap (3 s default) longer than the whole budget: the Byse wait must end before the source deadline
   const s = await start(web(async (u, i) => (await slow(u, i)) ?? byseWeb()(u, i)), { env: noMediaflowEnv(), budgetMs: 1000, sources: [source('zaluknij', async () => links)] });
-  assert.deepEqual((await streams(s, 'tt1375666')).map((x) => x.description), ['Lektor PL · 720p · zaluknij.cc · vidara.to']);
+  const first = await streams(s, 'tt1375666');
+  assert.deepEqual(first.map((x) => x.description), ['Lektor PL · 720p · zaluknij.cc · byse', 'Lektor PL · 720p · zaluknij.cc · vidara.to']);
   assert.ok(!s.logs.some((l) => (l as { msg?: string }).msg === 'source failed'));
-  await done;
-  await sleep(10);
-  assert.deepEqual((await streams(s, 'tt1375666')).map((x) => x.description), ['Lektor PL · 720p · zaluknij.cc · byse', 'Lektor PL · 720p · zaluknij.cc · vidara.to']);
+  assert.ok(first[0].url.endsWith('.ism/manifest(format=m3u8-aapl)'), 'HLS hint: Byse is always HLS');
+  assert.ok(!s.calls.some((c) => c.hostname.endsWith('owphbf24.com')), 'not resolved yet when /stream answers');
+  assert.equal((await target(first[0].url)).href, BYSE_STRAIGHT); // /play waits for the running extraction
+  const again = await streams(s, 'tt1375666');
+  assert.equal((await target(again[0].url)).href, BYSE_STRAIGHT);
   assert.equal(s.calls.filter((c) => c.pathname.endsWith('/embed/details')).length, 1, 'one extraction');
+});
+
+test('a slow Byse failure: lazy stream first, its /play answers 502, then the cached failure gives no Byse stream', async () => {
+  const slow428: Route = async (u) => {
+    if (u.pathname.endsWith('/embed/details')) return sleep(1500).then(() => undefined);
+    if (u.pathname.endsWith('/embed/playback')) return json('{"error":"x"}', 428);
+  };
+  const links = [byseLink('https://bysezoxexe.com/d/fj1g52yrzdjf'), vidaraLink('zaluknij')];
+  const s = await start(web(async (u, i) => (await slow428(u, i)) ?? byseWeb()(u, i)), { env: noMediaflowEnv(), budgetMs: 1000, sources: [source('zaluknij', async () => links)] });
+  const [lazy] = await streams(s, 'tt1375666');
+  assert.equal(lazy.description, 'Lektor PL · 720p · zaluknij.cc · byse');
+  assert.equal((await fetch(lazy.url, { redirect: 'manual' })).status, 502);
+  assert.deepEqual((await streams(s, 'tt1375666')).map((x) => x.description), ['Lektor PL · 720p · zaluknij.cc · vidara.to']);
+  assert.equal(s.calls.filter((c) => c.pathname.endsWith('/embed/details')).length, 1, 'the failure is cached');
+});
+
+test('lazy Byse /play: a token whose extraction fails answers 502, no redirect; a forged token is refused', async () => {
+  const s = await start(web(), { env: noMediaflowEnv() }); // no Byse in web(): the extraction fails
+  const res = await fetch(`${s.base}/play/${encrypt('byse:https://bysezoxexe.com/d/gone', 'test-secret')}.ism/manifest(format=m3u8-aapl)`, { redirect: 'manual' });
+  assert.equal(res.status, 502);
+  assert.equal(res.headers.get('location'), null);
+  assert.ok(errors(s).length, 'extraction failure logged');
+  assert.equal((await fetch(`${s.base}/play/byse:https%3A%2F%2Fbysezoxexe.com%2Fd%2Fx`, { redirect: 'manual' })).status, 400);
 });
 
 test('Byse links with one code share one extraction, whatever the domain or wrapper', async () => {

@@ -8,7 +8,7 @@ import { serialevip } from './serialevip.ts';
 import { bajeczki } from './bajeczki.ts';
 import { vestroiakr } from './vestroiakr.ts';
 import { filman } from './filman.ts';
-import { SITES, type Ctx, type Link, type Query, type Source } from './source.ts';
+import { SITES, type Ctx, type Embed, type Link, type Query, type Source } from './source.ts';
 import { extract, extractorFor, lazyUrl, proxyUrl } from './mediaflow.ts';
 import { byseCode, directFor, family, type Resolved, type Subtitle } from './direct.ts';
 import { configurePage, filmanAccount, formTimeout, hostsOff, pickLang } from './configure.ts';
@@ -116,6 +116,12 @@ const HOUR = 60 * MIN;
 const TTL = { page: 30 * 24 * HOUR, links: 3 * HOUR, extract: 30 * MIN, byse: 2 * HOUR, empty: 10 * MIN, failed: 2 * MIN };
 /** A cold Byse extraction (~8 requests + PoW) outlasts the per-link cap: it runs detached from the request with this timeout. */
 const BYSE_TIMEOUT_MS = 30_000;
+/** Marks a Byse extraction still running when /stream answers: the stream becomes a lazy /play (PLS-17). */
+const LATE = Symbol('late');
+/** Plaintext prefix of a lazy /play token: the Byse embed URL follows. */
+const LAZY = 'byse:';
+/** ISM-style suffix: ExoPlayer reads the URL as HLS (see `hint`). */
+const HLS = '.ism/manifest(format=m3u8-aapl)';
 /** A site that is down (timeout, lost the request budget, connection error); a parse error or a bad status is not. */
 /** How long every request skips a source after 2 strikes in a row. */
 const SKIP_MS = 2 * MIN;
@@ -172,9 +178,24 @@ export function createApp(deps: Deps) {
   const usableLink = (l: Pick<Link, 'hosting'>) => Boolean(directFor(l) || (env.MEDIAFLOW_URL && extractorFor(l)));
   /** The user's limit scales the deps (default budget 4500 ms, per-link cap 3000 ms = 2/3 of it); tests inject small deps. */
   const scale = (cfg: Config) => (cfg.timeoutMs ?? TIMEOUT.def) / TIMEOUT.def;
-  const resolve = (l: Link, signal: AbortSignal, timeoutMs: number): Promise<Resolved> =>
+  const resolve = (l: Embed, signal: AbortSignal, timeoutMs: number): Promise<Resolved> =>
     directFor(l)?.(deps.fetch, l.embedUrl, l.hosting === 'byse' ? AbortSignal.timeout(BYSE_TIMEOUT_MS) : AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])) ??
     extract({ ...mf, timeoutMs }, l, signal);
+  /** One extraction per embed (Byse: per video code, whatever the domain or wrapper), shared by /stream and a lazy /play.
+   * '' = failed, cached briefly; a site that is down is not cached: a longer limit (another user, AIOStreams vs Stremio) tries again.
+   * Byse has its own fixed limit, so its timeout is cached too: else a hanging Byse hands out a lazy stream that fails after 30 s on every request. */
+  const extraction = (l: Embed, signal: AbortSignal, cap: number, log: Log) => {
+    const byse = l.hosting === 'byse';
+    const code = byse && byseCode(l.embedUrl);
+    const key = code ? `byse:${code}` : l.embedUrl;
+    return cached(`extract:${key}`, (u) => (u ? (byse ? TTL.byse : TTL.extract) : TTL.failed), () =>
+      resolve(l, signal, cap).catch((e) => {
+        log({ msg: 'extract failed', hosting: l.hosting, error: String(e) });
+        if (isDown(e) && !byse) throw e;
+        return '' as const;
+      }),
+    ).catch(() => '' as const);
+  };
   const orEmpty = (long: number) => (v: unknown) => (v && (!Array.isArray(v) || v.length) ? long : TTL.empty);
 
   /** One source end to end: links → hosting filter → extraction → streams. */
@@ -184,7 +205,7 @@ export function createApp(deps: Deps) {
     // AIOStreams marks URLs ending in .m3u8 as live (no seeking): hand out an addon redirect, stream URL encrypted
     // HLS gets an ISM-style suffix: ExoPlayer reads it as HLS (WuPlay error 3003 and stutter without a hint),
     // AIOStreams' live check (path ends in .m3u8) misses it
-    const hint = (url: string) => (new URL(url).pathname.endsWith('.m3u8') ? '.ism/manifest(format=m3u8-aapl)' : '');
+    const hint = (url: string) => (new URL(url).pathname.endsWith('.m3u8') ? HLS : '');
     const play = (l: Link, url: string, subtitles?: Subtitle[]) => toStream(t, id, l, `${base}/play/${encrypt(url, env.SECRET_KEY)}${hint(url)}`, subtitles);
     const all = [...new Map(links.map((l) => [l.embedUrl, l])).values()];
     // owner: CAM quality and AI versions are opt-in (configure page)
@@ -202,26 +223,18 @@ export function createApp(deps: Deps) {
       Promise.all(
         usable.map((l) => {
           if (lazy && !directFor(l)) return lazyUrl(mf, l);
-          const byse = l.hosting === 'byse';
-          // Byse: one extraction per video code, whatever the domain or wrapper
-          const code = byse && byseCode(l.embedUrl);
-          const key = code ? `byse:${code}` : l.embedUrl;
-          // a timeout is not cached: a longer limit (another user, AIOStreams vs Stremio) tries again
-          const job = cached(`extract:${key}`, (u) => (u ? (byse ? TTL.byse : TTL.extract) : TTL.failed), () =>
-            resolve(l, ctx.signal, cap).catch((e) => {
-              ctx.log({ msg: 'extract failed', hosting: l.hosting, error: String(e) });
-              if (isDown(e)) throw e;
-              return '' as const;
-            }),
-          ).catch(() => '' as const);
+          const job = extraction(l, ctx.signal, cap, ctx.log);
+          if (l.hosting !== 'byse') return job;
           // Byse: wait the per-link cap at most, ending before the source deadline; the job keeps filling the cache
           const wait = Math.min(cap, endsAt - Date.now() - 100);
-          return byse ? Promise.race([job, sleep(wait, '' as const, { ref: false })]) : job;
+          return Promise.race([job, sleep(wait, LATE, { ref: false })]);
         }),
       ),
     );
     return usable.flatMap((l, i) => {
       const r = urls[i];
+      // Byse is always HLS: the suffix goes on without `hint`
+      if (r === LATE) return [toStream(t, id, l, `${base}/play/${encrypt(LAZY + l.embedUrl, env.SECRET_KEY)}${HLS}`)];
       if (!r) return [];
       // KVS: the embed labels the file; a quality the site states (seriale.vip title page: CAM, 1080p) wins
       return typeof r === 'string' ? [play(l, r)] : [play({ ...l, quality: l.quality || r.quality || '' }, r.url, r.subtitles)];
@@ -344,6 +357,14 @@ export function createApp(deps: Deps) {
         target = decrypt(play[1], env.SECRET_KEY);
       } catch {
         return send(400, { error: 'Invalid play token' });
+      }
+      if (target.startsWith(LAZY)) {
+        // lazy Byse stream (PLS-17): wait for the extraction /stream started, or start it again (restart, expired cache)
+        const t0 = Date.now();
+        const r = await extraction({ embedUrl: target.slice(LAZY.length), hosting: 'byse' }, AbortSignal.timeout(BYSE_TIMEOUT_MS), BYSE_TIMEOUT_MS, log);
+        log({ msg: 'play lazy', ok: Boolean(r), ms: Date.now() - t0 });
+        if (!r) return send(502, { error: 'Stream unavailable' });
+        target = typeof r === 'string' ? r : r.url;
       }
       let location = target;
       // only /play sees the player's IP; KVS get_file links are bound to the IP that extracted them (old tokens too),

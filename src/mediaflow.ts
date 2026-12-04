@@ -1,4 +1,4 @@
-import type { Link } from './source.ts';
+import type { Embed, Link } from './source.ts';
 
 /** Embed hostname → MediaFlow extractor (from the PLS-2 spike). Hostings not listed have no working extractor. */
 const EXTRACTORS: Record<string, string> = {
@@ -23,7 +23,7 @@ type Opts = { fetch: typeof fetch; url: string; publicUrl: string; password: str
  * Resolves an embed to a playable MediaFlow proxy URL. The password goes as the `api_password` query parameter:
  * mediaflow-proxy-light accepts no header, and the player URL must carry it the same way.
  */
-export async function extract(o: Opts, l: Link, signal?: AbortSignal): Promise<string> {
+export async function extract(o: Opts, l: Embed, signal?: AbortSignal): Promise<string> {
   const q = new URLSearchParams({ host: extractorFor(l), d: l.embedUrl, redirect_stream: 'false', api_password: o.password });
   // one per-link budget for extraction and the liveness probe
   const budget = signal ? AbortSignal.any([signal, AbortSignal.timeout(o.timeoutMs)]) : AbortSignal.timeout(o.timeoutMs);

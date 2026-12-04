@@ -8,6 +8,8 @@ export const SITES: Record<string, string> = { zaluknij: 'zaluknij.cc', obejrzyj
 
 /** One link to a hosting embed; `service` is the source name. */
 export type Link = { embedUrl: string; hosting: string; version: string; quality: string; service: string };
+/** What an extraction needs of a link. */
+export type Embed = Pick<Link, 'embedUrl' | 'hosting'>;
 
 /** What the app hands a source: cache keys and log entries are already scoped to the source and the request. */
 export type Ctx = {
