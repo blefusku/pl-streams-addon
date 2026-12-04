@@ -33,7 +33,7 @@ export type Deps = {
   fetch: typeof fetch;
   log: Log;
   extractTimeoutMs?: number;
-  /** whole /stream request; AIOStreams gives up at 7 s */
+  /** whole /stream request; Stremio desktop and AIOStreams give up at about 5 s */
   budgetMs?: number;
   /** Defaults to every site the addon knows; tests inject their own. */
   sources?: Source[];
@@ -107,6 +107,8 @@ const MIN = 60_000;
 const HOUR = 60 * MIN;
 /** TTLs: page URLs rarely move; link lists change; extracted URLs live ≥4 h (PLS-2), keep well under. */
 const TTL = { page: 30 * 24 * HOUR, links: 3 * HOUR, extract: 30 * MIN, empty: 10 * MIN, failed: 2 * MIN };
+/** A site that is down (timeout, lost the request budget, connection error); a parse error or a bad status is not. */
+const isDown = (e: unknown) => e instanceof Error && (e.name === 'TimeoutError' || e.message === 'fetch failed');
 
 /** In-process TTL cache of promises (concurrent callers share one fetch); rejections are not kept. */
 function ttlCache() {
@@ -141,6 +143,8 @@ export function createApp(deps: Deps) {
 
   const cached = ttlCache();
   const noExtractor = new Map<string, number>();
+  /** Source name → time until which every request skips it: a site that is down would eat the whole budget each time. */
+  const downUntil = new Map<string, number>();
   /** Direct wins over MediaFlow; MediaFlow only when configured. */
   const usableLink = (l: Pick<Link, 'hosting'>) => Boolean(directFor(l) || (env.MEDIAFLOW_URL && extractorFor(l)));
   const resolve = (l: Link, signal: AbortSignal): Promise<Resolved> =>
@@ -197,8 +201,10 @@ export function createApp(deps: Deps) {
       }
     };
     const started = Date.now();
-    const signal = AbortSignal.timeout(deps.budgetMs ?? 6500);
-    const deadline = new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(new Error('request budget exceeded')), { once: true }));
+    const signal = AbortSignal.timeout(deps.budgetMs ?? 4500);
+    const deadline = new Promise<never>((_, reject) =>
+      signal.addEventListener('abort', () => reject(new DOMException('request budget exceeded', 'TimeoutError')), { once: true }),
+    );
     const [imdb, season, episode] = id.split(':');
     const logStream = (list: unknown[], sources = {}) =>
       log({ msg: 'stream', id, streams: list.length, sources, ms: { tmdb: 0, search: 0, links: 0, extract: 0, ...ms, total: Date.now() - started } });
@@ -231,7 +237,13 @@ export function createApp(deps: Deps) {
           account: cfg.accounts?.[s.name],
           usable: (hosting) => usableLink({ hosting }),
         };
-        return Promise.race([sourceStreams(s, q, id, cfg, ctx, base), deadline]).catch((e) => (ctx.log({ msg: 'source failed', error: String(e) }), []));
+        const until = downUntil.get(s.name) ?? 0;
+        if (until > Date.now()) return ctx.log({ msg: 'source skipped', until: new Date(until).toISOString() }), [];
+        return Promise.race([sourceStreams(s, q, id, cfg, ctx, base), deadline]).catch((e) => {
+          ctx.log({ msg: 'source failed', error: String(e) });
+          if (isDown(e)) downUntil.set(s.name, Date.now() + TTL.failed);
+          return [];
+        });
       }),
     );
     const list = per.flat();

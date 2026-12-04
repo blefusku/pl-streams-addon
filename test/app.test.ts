@@ -660,6 +660,34 @@ test('sources run in parallel: one failing and one hanging source do not stop th
   assert.equal((seen as { title: { tmdb: number } }).title.tmdb, 27205);
 });
 
+test('a source that times out is skipped by every request for 2 min, then tried again; a plain error or an empty result is not', async (t) => {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const calls: Record<string, number> = {};
+  const counted = (name: string, links: Source['links']) => source(name, (q, ctx) => ((calls[name] = (calls[name] ?? 0) + 1), links(q, ctx)));
+  const sources = [
+    counted('ok', async () => [vidaraLink('ok')]),
+    counted('down', async () => { throw new DOMException('The operation was aborted due to timeout', 'TimeoutError'); }),
+    counted('hang', () => new Promise(() => {})),
+    counted('broken', async () => { throw new Error('HTML changed'); }),
+    counted('empty', async () => []),
+  ];
+  const names = sources.map((x) => x.name);
+  const s = await start(web(), { env: solvedEnv(), budgetMs: 300, sources });
+  await streams(s, 'tt1375666', 'movie', names);
+  now += 60_000;
+  const t0 = performance.now();
+  const list = await streams(s, 'tt1160419', 'movie', names);
+  assert.ok(performance.now() - t0 < 250, 'no wait for the skipped hanging source');
+  assert.deepEqual(list.map((x) => x.description), ['Lektor PL · 720p · ok · vidara.to']);
+  assert.deepEqual(calls, { ok: 2, down: 1, hang: 1, broken: 2, empty: 2 });
+  const skipped = s.logs.filter((l) => (l as { msg?: string }).msg === 'source skipped') as { source: string }[];
+  assert.deepEqual(skipped.map((l) => l.source).sort(), ['down', 'hang']);
+  now += 60_001;
+  await streams(s, 'tt1375666', 'movie', names);
+  assert.deepEqual(calls, { ok: 3, down: 2, hang: 2, broken: 3, empty: 3 });
+});
+
 test('episode request passes season and episode to the source', async () => {
   let seen: { season?: number; episode?: number } = {};
   const s = await start(web(), { env: solvedEnv(), sources: [source('other', async (q) => ((seen = q), []))] });
