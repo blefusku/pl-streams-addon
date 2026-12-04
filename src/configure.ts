@@ -47,7 +47,7 @@ section{display:flex;flex-direction:column;gap:20px}h2{margin:0;font-size:26px}p
 .srcs b{font-size:16px}.srcs small{font-size:13px;color:#64748B}
 table{width:100%;border-collapse:collapse;font-size:14px}th{text-align:left;color:#64748B;font-weight:600;padding:8px 0}
 td{border-top:1px solid #F1F5F9;padding:10px 0;color:#475569}td:nth-child(2){font-weight:600;color:#0F172A}
-td input{width:18px;height:18px;accent-color:#DC143C}
+td input{width:18px;height:18px;accent-color:#DC143C}tr:has(td input:enabled){cursor:pointer}tr:has(td input:enabled):hover td{background:#F8FAFC}
 .url{display:flex;gap:8px}.url input{flex:1;min-height:48px;padding:0 14px;border:1px solid #CBD5E1;border-radius:10px;font-family:ui-monospace,monospace;font-size:13px;color:#334155;background:#F8FAFC}
 .btn{min-height:48px;padding:0 20px;border-radius:12px;border:1px solid #CBD5E1;background:#fff;font-weight:600;color:#0F172A}
 .go{border:0;background:#DC143C;color:#fff;padding:0 28px}.inst{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
@@ -60,6 +60,7 @@ let step=+document.body.dataset.step;
 function show(n){step=n;ss.forEach((s,i)=>s.hidden=i+1!==n);bs.forEach((b,i)=>{b.className=i+1===n?'cur':i+1<n?'done':'';b.setAttribute('aria-current',i+1===n?'step':'false')});
 back.hidden=n===1;next.hidden=n===3;next.type=n===2?'submit':'button';next.textContent=n===2?next.dataset.gen:next.dataset.next}
 bs.forEach((b,i)=>b.onclick=()=>show(i+1));back.onclick=()=>show(step-1);next.onclick=(e)=>{if(step===1){e.preventDefault();show(2)}};
+document.querySelectorAll('tbody tr').forEach((r)=>{const c=r.querySelector('input');r.onclick=(e)=>{if(e.target!==c&&!c.disabled)c.click()}});
 const c=document.getElementById('copy');if(c)c.onclick=()=>{const u=document.getElementById('url');u.select();navigator.clipboard?.writeText(u.value);};
 show(step);`;
 
