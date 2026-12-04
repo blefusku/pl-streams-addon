@@ -565,6 +565,16 @@ test('a direct stream URL that answers 404 (deleted file, API still gives a URL)
   assert.ok(errors.some((e) => /vidara\.to: stream 404/.test(e)), errors.join());
 });
 
+test('vidara on an s*-s1001604 server (Range from offset 0, players fail) is dropped, never probed', async () => {
+  const broken: Route = (u) =>
+    u.href === 'https://vidara.to/api/stream' ? json(fx('direct/vidara-stream-200.json').replace('s8-s251300.s1q2105.com', 's12-s1001604.97bf1.com')) : undefined;
+  const s = await start(web(broken), { env: noMediaflowEnv() });
+  assert.deepEqual((await streams(s, 'tt1160419')).map((x) => x.description.split(' · ').at(-1)), ['savefiles.com']);
+  const errors = s.logs.filter((l) => (l as { msg?: string }).msg === 'extract failed').map((l) => (l as { error: string }).error);
+  assert.ok(errors.some((e) => /vidara: broken server s12-s1001604\.97bf1\.com/.test(e)), errors.join());
+  assert.ok(!s.calls.some((c) => c.hostname.endsWith('97bf1.com')));
+});
+
 test('MEDIAFLOW_PUBLIC_URL with a subpath (reverse proxy) keeps the subpath in player URLs', async () => {
   const s = await start(web(), { env: { ...solvedEnv(), MEDIAFLOW_PUBLIC_URL: 'https://addon.example/mf' } });
   const list = await streams(s, 'tt1375666');

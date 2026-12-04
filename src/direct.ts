@@ -24,6 +24,9 @@ const DIRECT: Record<string, Extractor> = {
     const body = JSON.stringify({ filecode: code(embedUrl), device: 'web', codecs: {} });
     const url = (await (await post(f, 'https://vidara.to/api/stream', 'application/json', body, signal)).json()).streaming_url;
     if (!url) throw new Error('vidara: no streaming_url');
+    // owner: s*-s1001604 servers answer Range requests from offset 0, players fail ("Unexpected offset"), 2026-12-04
+    const host = new URL(url).hostname;
+    if (/-s1001604\./.test(host)) throw new Error(`vidara: broken server ${host}`);
     return url;
   },
   // Next.js player: the RSC payload in the embed page names the master playlist (no token, Referer or UA needed)
