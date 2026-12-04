@@ -14,7 +14,13 @@ export type Ctx = {
   cached: <T>(key: string, ttl: 'page' | 'links', fn: () => Promise<T>) => Promise<T>;
   /** Adds the run time of `fn` to the request's stage timings. */
   time: <T>(stage: string, fn: () => Promise<T>) => Promise<T>;
+  /** The source's account from the config (filman.cc); undefined when the user gave none. */
+  account?: Account;
+  /** Whether this server can play links from a hosting: lets a source skip costly lookups for the rest. */
+  usable: (hosting: string) => boolean;
 };
+
+export type Account = { login: string; password: string };
 
 /** TMDB title; season and episode only for a series request. */
 export type Query = { title: Title; season?: number; episode?: number };

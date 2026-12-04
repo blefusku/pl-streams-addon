@@ -48,7 +48,7 @@ function site(override: (url: URL) => Response | undefined = () => undefined) {
 
 function ctx() {
   const logs: Record<string, unknown>[] = [];
-  const c: Ctx = { signal: new AbortController().signal, log: (e) => logs.push(e), cached: (_k, _t, fn) => fn(), time: (_s, fn) => fn() };
+  const c: Ctx = { signal: new AbortController().signal, log: (e) => logs.push(e), cached: (_k, _t, fn) => fn(), time: (_s, fn) => fn(), usable: () => true };
   return { logs, c };
 }
 

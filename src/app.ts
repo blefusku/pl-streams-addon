@@ -5,10 +5,11 @@ import { findTitle, type Title } from './tmdb.ts';
 import { zaluknij } from './zaluknij.ts';
 import { obejrzyj } from './obejrzyj.ts';
 import { serialevip } from './serialevip.ts';
+import { filman } from './filman.ts';
 import type { Ctx, Link, Query, Source } from './source.ts';
 import { extract, extractorFor, lazyUrl } from './mediaflow.ts';
 import { directFor, type Resolved } from './direct.ts';
-import { configurePage, hostsOff, pickLang } from './configure.ts';
+import { configurePage, filmanAccount, hostsOff, pickLang } from './configure.ts';
 import { readFileSync } from 'node:fs';
 
 export type Env = {
@@ -42,7 +43,7 @@ const manifest = (base: string) => ({
   id: 'pl.streams',
   version: '0.1.0',
   name: 'PL Streams',
-  description: 'Streams from Polish sites (zaluknij.cc, obejrzyj.to, seriale.vip): direct hostings, more with MediaFlow Proxy',
+  description: 'Streams from Polish sites (zaluknij.cc, obejrzyj.to, seriale.vip, filman.cc): direct hostings, more with MediaFlow Proxy',
   resources: ['stream'],
   types: ['movie', 'series'],
   idPrefixes: ['tt'],
@@ -53,19 +54,19 @@ const manifest = (base: string) => ({
 
 const PNG = Object.fromEntries(['logo', 'favicon'].map((n) => [`/${n}.png`, readFileSync(new URL(`../static/${n}.png`, import.meta.url))]));
 
-const VERSIONS: Record<string, string> = { Lektor: 'Lektor PL', Polski: 'PL', Dubbing: 'Dubbing PL', Napisy: 'Napisy PL' };
+const VERSIONS: Record<string, string> = { Lektor: 'Lektor PL', Polski: 'PL', Dubbing: 'Dubbing PL', Napisy: 'Napisy PL', Napisy_Tansl: 'Napisy PL (auto)' };
 /** zaluknij words, then obejrzyj values; `NNNp` passes through */
 const QUALITIES: Record<string, string> = { wysoka: '720p', 'średnia': '720p', niska: 'CAM', '4k': '2160p', cam: 'CAM' };
 
 // Napisy: no PL token (AIOStreams would read Polish audio); WERSJA keeps the owner's PL regex (pol2) matching
 // AI versions (`… AI`): AI lektor / subtitles / dubbing, marked in the name too
-const RELEASE: Record<string, string> = { 'Lektor PL': 'PL.LEKTOR', PL: 'PL', 'Dubbing PL': 'PL.DUBBING', 'Napisy PL': 'WERSJA.NAPISY' };
+const RELEASE: Record<string, string> = { 'Lektor PL': 'PL.LEKTOR', PL: 'PL', 'Dubbing PL': 'PL.DUBBING', 'Napisy PL': 'WERSJA.NAPISY', 'Napisy PL (auto)': 'WERSJA.NAPISY' };
 const release = (version: string) => (RELEASE[version.replace(/ AI$/, '')] ?? 'PL') + (version.endsWith(' AI') ? '.AI' : '');
 const qualityOf = (l: Link) => {
   const q = l.quality.toLowerCase();
   return QUALITIES[q] ?? (/^\d{3,4}p$/.test(q) ? q : 'SD');
 };
-const SITES: Record<string, string> = { zaluknij: 'zaluknij.cc', obejrzyj: 'obejrzyj.to', serialevip: 'seriale.vip' };
+const SITES: Record<string, string> = { zaluknij: 'zaluknij.cc', obejrzyj: 'obejrzyj.to', serialevip: 'seriale.vip', filman: 'filman.cc' };
 const dots = (s: string) => s.replace(/ł/g, 'l').replace(/Ł/g, 'L').normalize('NFD').replace(/\p{M}/gu, '').replace(/[^A-Za-z0-9]+/g, '.').replace(/^\.|\.$/g, '');
 const pad = (n: string) => n.padStart(2, '0');
 
@@ -94,6 +95,13 @@ function toStream(t: Title, id: string, l: Link, url: string) {
   };
 }
 
+async function formBody(req: IncomingMessage) {
+  let body = '';
+  req.setEncoding('utf8');
+  for await (const chunk of req) if ((body += chunk).length > 10_000) break; // a form is a few hundred bytes
+  return body;
+}
+
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 /** TTLs: page URLs rarely move; link lists change; extracted URLs live ≥4 h (PLS-2), keep well under. */
@@ -120,6 +128,7 @@ export function createApp(deps: Deps) {
     zaluknij(cloudflareClient({ fetch: deps.fetch, byparrUrl: env.BYPARR_URL, dataDir: env.DATA_DIR, log, siteUrl: 'https://zaluknij.cc/' })),
     obejrzyj(deps.fetch),
     serialevip(deps.fetch),
+    filman({ fetch: deps.fetch, dataDir: env.DATA_DIR, secret: env.SECRET_KEY }),
   ];
   const mf = {
     fetch: deps.fetch,
@@ -132,7 +141,7 @@ export function createApp(deps: Deps) {
   const cached = ttlCache();
   const noExtractor = new Map<string, number>();
   /** Direct wins over MediaFlow; MediaFlow only when configured. */
-  const usableLink = (l: Link) => Boolean(directFor(l) || (env.MEDIAFLOW_URL && extractorFor(l)));
+  const usableLink = (l: Pick<Link, 'hosting'>) => Boolean(directFor(l) || (env.MEDIAFLOW_URL && extractorFor(l)));
   const resolve = (l: Link, signal: AbortSignal): Promise<Resolved> =>
     directFor(l)?.(deps.fetch, l.embedUrl, AbortSignal.any([signal, AbortSignal.timeout(mf.timeoutMs)])) ?? extract(mf, l, signal);
   const orEmpty = (long: number) => (v: unknown) => (v && (!Array.isArray(v) || v.length) ? long : TTL.empty);
@@ -215,6 +224,8 @@ export function createApp(deps: Deps) {
           time,
           log: (e) => log({ source: s.name, id, ...e }),
           cached: (key, ttl, fn) => cached(`${s.name}:${key}`, orEmpty(TTL[ttl]), fn),
+          account: cfg.accounts?.[s.name],
+          usable: (hosting) => usableLink({ hosting }),
         };
         return Promise.race([sourceStreams(s, q, id, cfg, ctx, base), deadline]).catch((e) => (ctx.log({ msg: 'source failed', error: String(e) }), []));
       }),
@@ -231,7 +242,10 @@ export function createApp(deps: Deps) {
   function configure(req: IncomingMessage, url: URL) {
     const chosen = url.searchParams.getAll('sources');
     const off = hostsOff(url, Boolean(env.MEDIAFLOW_URL));
-    const manifest = chosen.length ? `${publicBase(req)}/${encryptConfig({ sources: chosen, hostsOff: off }, env.SECRET_KEY)}/manifest.json` : '';
+    const filman = chosen.includes('filman') ? filmanAccount(url) : undefined;
+    const accounts = filman && { filman };
+    const ready = chosen.length && (!chosen.includes('filman') || filman); // filman without an account: the page asks for it
+    const manifest = ready ? `${publicBase(req)}/${encryptConfig({ sources: chosen, hostsOff: off, ...(accounts && { accounts }) }, env.SECRET_KEY)}/manifest.json` : '';
     const lang = pickLang(url.searchParams.get('lang'), req.headers['accept-language']);
     return configurePage({ lang, url, mediaflow: Boolean(env.MEDIAFLOW_URL), manifest });
   }
@@ -243,8 +257,10 @@ export function createApp(deps: Deps) {
       res.writeHead(status, { 'content-type': `${type}; charset=utf-8`, 'access-control-allow-origin': '*', ...(type === 'text/html' && { vary: 'Accept-Language' }) });
       res.end(type === 'application/json' ? JSON.stringify(body) : body);
     };
-    if (url.pathname === '/' || url.pathname === '/configure' || /^\/[^/]+\/configure$/.test(url.pathname))
+    if (url.pathname === '/' || url.pathname === '/configure' || /^\/[^/]+\/configure$/.test(url.pathname)) {
+      if (req.method === 'POST') url.search = await formBody(req); // POST: the filman password stays out of URLs and proxy logs
       return send(200, configure(req, url), 'text/html');
+    }
     if (PNG[url.pathname]) {
       res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' });
       return res.end(PNG[url.pathname]);
@@ -271,7 +287,8 @@ export function createApp(deps: Deps) {
 
   return (req: IncomingMessage, res: ServerResponse) => {
     route(req, res).catch((err) => {
-      deps.log({ msg: 'request failed', url: req.url, error: String(err) });
+      // path only: a GET /configure query may carry the filman password
+      deps.log({ msg: 'request failed', url: req.url?.split('?')[0], error: String(err) });
       if (!res.headersSent) res.writeHead(200, { 'content-type': 'application/json' });
       res.end('{"streams":[]}');
     });

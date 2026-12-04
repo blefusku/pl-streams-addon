@@ -1,6 +1,6 @@
 # PL Streams
 
-Private Stremio addon: streams from Polish sites (MVP: zaluknij.cc). Hostings in `src/direct.ts` (savefiles, vidara) are resolved by the addon itself; the rest through MediaFlow Proxy, only when `MEDIAFLOW_URL` is set.
+Private Stremio addon: streams from Polish sites (zaluknij.cc, obejrzyj.to, seriale.vip; filman.cc with the user's free account from the configure page). Hostings in `src/direct.ts` (savefiles, vidara) are resolved by the addon itself; the rest through MediaFlow Proxy, only when `MEDIAFLOW_URL` is set.
 
 Spec: ticket PLS-1.
 
