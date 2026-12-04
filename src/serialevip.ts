@@ -48,7 +48,7 @@ function parseCards(html: string) {
  */
 export async function findPage(get: (url: string) => Promise<string>, t: Title): Promise<string> {
   const near = (y: number) => !t.year || !y || Math.abs(y - t.year) <= 1;
-  const names = [t.title, t.original].map(norm);
+  const names = [t.title, t.original].map(norm).filter(Boolean); // a non-Latin original folds to ''
   for (const [q, titleonly] of [[t.title, true], [t.original, false]] as const) {
     const cards = parseCards(await get(searchUrl(q, titleonly))).filter((c) => c.type === t.type && c.newsId);
     const hit = cards.find((c) => c.tmdb === t.tmdb);

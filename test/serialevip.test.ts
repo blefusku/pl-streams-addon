@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { pageQuality, serialevip } from '../src/serialevip.ts';
+import { findPage, pageQuality, serialevip } from '../src/serialevip.ts';
 import { directFor } from '../src/direct.ts';
 import type { Ctx, Query } from '../src/source.ts';
 
@@ -266,4 +266,10 @@ test('posterless candidates: title pages read in parallel, the first match in ca
   const links = await serialevip(slow).links(movie('Patrz jak kręcą', 'See How They Run', 2022, 'tt1', 1), ctx().c);
   assert.equal(peak, 3, 'all three pages in flight together');
   assert.deepEqual(brief(links), ['https://fsst.online/embed/2/ Lektor PL'], 'card 2 (first match), not card 3 that answered earlier');
+});
+
+test('findPage: a non-Latin original title (folds to empty) does not match a posterless card whose page has no original title', async () => {
+  const card = '<a class="poster grid-item" href="https://seriale.vip/films/7-inny-film-2019.html"><img src="https://image.tmdb.org/t/p/w500/a.jpg"></a>';
+  const get = async (url: string) => (url.includes('do=search') ? card : '<div class="pmovie__year">(2019)</div>');
+  assert.equal(await findPage(get, { type: 'movie', title: 'Miecz zabójcy demonów', original: '鬼滅の刃', year: 2019, imdb: 'tt1', tmdb: 2 }), '');
 });

@@ -94,7 +94,7 @@ export function filmanAccount(url: URL) {
 /** Response time limit from the form: clamped to the range; empty or not an integer gives the default. */
 export function formTimeout(url: URL) {
   const ms = Number(url.searchParams.get('timeoutMs') || NaN);
-  return Number.isInteger(ms) ? Math.min(TIMEOUT.max, Math.max(TIMEOUT.min, ms)) : TIMEOUT.def;
+  return Number.isInteger(ms) ? Math.min(TIMEOUT.max, Math.max(TIMEOUT.min, Math.round(ms / TIMEOUT.step) * TIMEOUT.step)) : TIMEOUT.def;
 }
 
 type Opts = { lang: 'pl' | 'en'; url: URL; mediaflow: boolean; manifest: string };
@@ -125,7 +125,7 @@ export function configurePage({ lang, url, mediaflow, manifest }: Opts) {
   };
   // opt-in: unchecked unless the form sent it
   const opt = (k: string, name: string, info: string) => `<label><input type="checkbox" name="${k}" value="1"${url.searchParams.has(k) ? ' checked' : ''}><b>${name}</b><small>${info}</small></label>`;
-  const limit = `<div class="limit"><label>${t.limit}<input type="number" name="timeoutMs" min="${TIMEOUT.min}" max="${TIMEOUT.max}" step="1" value="${formTimeout(url)}"></label><p>${t.limitP}</p></div>`;
+  const limit = `<div class="limit"><label>${t.limit}<input type="number" name="timeoutMs" min="${TIMEOUT.min}" max="${TIMEOUT.max}" step="${TIMEOUT.step}" value="${formTimeout(url)}"></label><p>${t.limitP}</p></div>`;
   const hosts = [...DIRECT_HOSTS.map((h) => row(h, true)), ...MEDIAFLOW_HOSTS.map((h) => row(h, false))].join('');
   const install = manifest
     ? `<p>${t.s3p}</p><div class="url"><input id="url" readonly aria-label="${t.url}" value="${esc(manifest)}"><button type="button" id="copy" class="btn">${t.copy}</button></div>
