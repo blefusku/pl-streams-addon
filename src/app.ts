@@ -8,7 +8,7 @@ import { serialevip } from './serialevip.ts';
 import { filman } from './filman.ts';
 import { SITES, type Ctx, type Link, type Query, type Source } from './source.ts';
 import { extract, extractorFor, lazyUrl, proxyUrl } from './mediaflow.ts';
-import { directFor, IP_BOUND, type Resolved } from './direct.ts';
+import { directFor, type Resolved } from './direct.ts';
 import { configurePage, filmanAccount, hostsOff, pickLang } from './configure.ts';
 import { readFileSync } from 'node:fs';
 import { BlockList, isIP } from 'node:net';
@@ -174,8 +174,7 @@ export function createApp(deps: Deps) {
     // HLS gets an ISM-style suffix: ExoPlayer reads it as HLS (WuPlay error 3003 and stutter without a hint),
     // AIOStreams' live check (path ends in .m3u8) misses it
     const hint = (url: string) => (new URL(url).pathname.endsWith('.m3u8') ? '.ism/manifest(format=m3u8-aapl)' : '');
-    // `ip:` marks an IP-bound stream for /play
-    const play = (l: Link, url: string) => toStream(t, id, l, `${base}/play/${encrypt((IP_BOUND.has(l.hosting) ? 'ip:' : '') + url, env.SECRET_KEY)}${hint(url)}`);
+    const play = (l: Link, url: string) => toStream(t, id, l, `${base}/play/${encrypt(url, env.SECRET_KEY)}${hint(url)}`);
     const all = [...new Map(links.map((l) => [l.embedUrl, l])).values()];
     // owner: CAM quality and AI versions are opt-in (configure page)
     const dropCam = (l: Link) => !cfg.cam && qualityOf(l) === 'CAM';
@@ -319,12 +318,12 @@ export function createApp(deps: Deps) {
       } catch {
         return send(400, { error: 'Invalid play token' });
       }
-      const [, ipBound, url] = target.match(/^(ip:)?(.*)$/s)!;
-      let location = url;
-      if (ipBound && env.MEDIAFLOW_URL) {
+      let location = target;
+      // only /play sees the player's IP; KVS get_file links are bound to the IP that extracted them (old tokens too)
+      if (env.MEDIAFLOW_URL && new URL(target).pathname.includes('/get_file/')) {
         const ip = clientIp(req);
-        if (!atHome(ip)) location = proxyUrl(mf, url);
-        log({ msg: 'play ip-bound', client: ip, via: location === url ? 'direct' : 'mediaflow' });
+        if (!atHome(ip)) location = proxyUrl(mf, target);
+        log({ msg: 'play ip-bound', client: ip, via: location === target ? 'direct' : 'mediaflow' });
       }
       res.writeHead(302, { location, 'access-control-allow-origin': '*' });
       return res.end();

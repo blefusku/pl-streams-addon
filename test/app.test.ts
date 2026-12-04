@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createApp, type Env } from '../src/app.ts';
-import { decryptConfig, encryptConfig } from '../src/config.ts';
+import { decryptConfig, encrypt, encryptConfig } from '../src/config.ts';
 import { filmanWeb, PASSWORD } from './filman-web.ts';
 import type { Link, Source } from '../src/source.ts';
 
@@ -922,6 +922,13 @@ test('KVS /play: HOME_NETS unset means nobody is home (MediaFlow); without NPM t
   assert.equal((await target((await streams(lanPort, 'tt1160419', 'movie', ['serialevip']))[0].url)).href, KVS_MP4);
   const noMf = await start(web(serialeVip), { env: { ...noMediaflowEnv(), HOME_NETS: '192.168.1.0/24' } });
   assert.equal((await target((await streams(noMf, 'tt1160419', 'movie', ['serialevip']))[0].url, { 'x-real-ip': '10.8.0.1' })).href, KVS_MP4);
+});
+
+test('KVS /play: an old token (plain KVS URL, cached by AIOStreams or Stremio) from a VPN client goes through MediaFlow', async () => {
+  const s = await start(web(), { env: { ...solvedEnv(), HOME_NETS: '192.168.1.0/24' } });
+  const mf = await target(`${s.base}/play/${encrypt(KVS_MP4, 'test-secret')}`, { 'x-real-ip': '10.8.0.1' });
+  assert.equal(mf.origin + mf.pathname, 'https://mf.example/proxy/stream');
+  assert.equal(mf.searchParams.get('d'), KVS_MP4);
 });
 
 test('a bad HOME_NETS entry fails at start, not on the first play', () => {

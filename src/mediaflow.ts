@@ -51,5 +51,6 @@ export function lazyUrl(o: Opts, l: Link): string {
 }
 
 /** Player URL that streams `url` through MediaFlow, so it is fetched from MediaFlow's IP; Range passes through. */
-export const proxyUrl = (o: Pick<Opts, 'publicUrl' | 'password'>, url: string) =>
-  `${o.publicUrl.replace(/\/$/, '')}/proxy/stream?${new URLSearchParams({ api_password: o.password, d: url })}`;
+export function proxyUrl(o: Opts, url: string): string {
+  return `${o.publicUrl}/proxy/stream?${new URLSearchParams({ d: url, api_password: o.password })}`;
+}
