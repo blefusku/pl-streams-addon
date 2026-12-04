@@ -58,7 +58,7 @@ let step=+document.body.dataset.step;
 function show(n){step=n;ss.forEach((s,i)=>s.hidden=i+1!==n);bs.forEach((b,i)=>{b.className=i+1===n?'cur':i+1<n?'done':'';b.setAttribute('aria-current',i+1===n?'step':'false')});
 back.hidden=n===1;next.hidden=n===3;next.type=n===2?'submit':'button';next.textContent=n===2?next.dataset.gen:next.dataset.next}
 bs.forEach((b,i)=>b.onclick=()=>show(i+1));back.onclick=()=>show(step-1);next.onclick=(e)=>{if(step===1){e.preventDefault();show(2)}};
-const c=document.getElementById('copy');if(c)c.onclick=()=>navigator.clipboard.writeText(document.getElementById('url').value);
+const c=document.getElementById('copy');if(c)c.onclick=()=>{const u=document.getElementById('url');u.select();navigator.clipboard?.writeText(u.value);};
 show(step);`;
 
 type Opts = { lang: 'pl' | 'en'; url: URL; mediaflow: boolean; manifest: string };

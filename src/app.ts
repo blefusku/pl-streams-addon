@@ -198,7 +198,7 @@ export function createApp(deps: Deps) {
 
   function configure(req: IncomingMessage, url: URL) {
     const chosen = url.searchParams.getAll('sources');
-    const manifest = chosen.length ? `${ownBase(req)}/${encryptConfig({ sources: chosen }, env.SECRET_KEY)}/manifest.json` : '';
+    const manifest = chosen.length ? `${publicBase(req)}/${encryptConfig({ sources: chosen }, env.SECRET_KEY)}/manifest.json` : '';
     const lang = pickLang(url.searchParams.get('lang'), req.headers['accept-language']);
     return configurePage({ lang, url, mediaflow: Boolean(env.MEDIAFLOW_URL), manifest });
   }
@@ -206,7 +206,8 @@ export function createApp(deps: Deps) {
   async function route(req: IncomingMessage, res: ServerResponse) {
     const url = new URL(req.url ?? '/', 'http://x');
     const send = (status: number, body: unknown, type = 'application/json') => {
-      res.writeHead(status, { 'content-type': `${type}; charset=utf-8`, 'access-control-allow-origin': '*' });
+      // the HTML page picks its language from Accept-Language
+      res.writeHead(status, { 'content-type': `${type}; charset=utf-8`, 'access-control-allow-origin': '*', ...(type === 'text/html' && { vary: 'Accept-Language' }) });
       res.end(type === 'application/json' ? JSON.stringify(body) : body);
     };
     if (url.pathname === '/' || url.pathname === '/configure' || /^\/[^/]+\/configure$/.test(url.pathname))

@@ -42,7 +42,7 @@ async function configUrl(base: string, sources = ['zaluknij']) {
   const html = await (await fetch(`${base}/configure?${sources.map((s) => `sources=${s}`).join('&')}`)).text();
   const url = html.match(/(http:\/\/[^"<\s]+\/manifest\.json)/)?.[1];
   assert.ok(url, 'configure page shows a manifest URL');
-  return url.replace(/\/manifest\.json$/, '');
+  return url.replace(/\/manifest\.json$/, '').replace(/^http:\/\/[^/]+/, base); // ADDON_PUBLIC_URL may name another host
 }
 
 test('configure page generates a manifest URL that serves a valid manifest', async () => {
@@ -478,6 +478,11 @@ test('a forged or broken /play token is a 400, never a redirect or 500', async (
 test('ADDON_PUBLIC_URL sets the base of /play URLs', async () => {
   const s = await start(web(), { env: { ...solvedEnv(), ADDON_PUBLIC_URL: 'http://addon.lan:7000' } });
   assert.match((await streams(s, 'tt1375666'))[0].url, /^http:\/\/addon\.lan:7000\/play\//);
+  const page = await fetch(`${s.base}/configure?sources=zaluknij&lang=en`);
+  assert.equal(page.headers.get('vary'), 'Accept-Language');
+  const html = await page.text();
+  assert.match(html, /value="http:\/\/addon\.lan:7000\/[\w-]+\/manifest\.json"/, 'step 3: install URL on the public base');
+  assert.match(html, /href="stremio:\/\/addon\.lan:7000\/[\w-]+\/manifest\.json"/);
 });
 
 test('a /proxy/stream link whose first byte does not come is dropped', async () => {
