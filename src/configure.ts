@@ -13,7 +13,7 @@ const T = {
     direct: 'bezpośrednio', proxy: 'przez MediaFlow', ok: 'działa', no: 'wymaga MediaFlow', s3h: 'Gotowe', s3p: 'Skopiuj URL albo zainstaluj jednym kliknięciem.',
     s3none: 'Najpierw wybierz źródła i wygeneruj URL.', copy: 'Kopiuj', stremio: 'Zainstaluj w Stremio', aio: 'Dodaj do AIOStreams',
     aioHint: 'W AIOStreams dodaj własny addon i wklej skopiowany URL manifestu.', back: 'Wstecz', next: 'Dalej', gen: 'Generuj URL',
-    mfY: 'MediaFlow: tak', mfN: 'MediaFlow: brak', films: 'filmy i seriale', free: 'darmowe filmy', soon: 'wkrótce', url: 'URL manifestu',
+    mfY: 'MediaFlow: tak', mfN: 'MediaFlow: brak', films: 'filmy i seriale', url: 'URL manifestu',
     account: 'darmowe konto', login: 'Login do filman.cc', pass: 'Hasło', acct: 'Dane konta trafiają zaszyfrowane do URL-a manifestu.', noAcct: 'filman.cc wymaga loginu i hasła.',
     opts: 'Wersje i jakość', cam: 'nagrania z kina, słaba jakość', ai: 'Wersje AI', aiP: 'lektor, napisy, dubbing generowane przez AI',
     limit: 'Limit czasu odpowiedzi (ms)',
@@ -26,7 +26,7 @@ const T = {
     direct: 'direct', proxy: 'via MediaFlow', ok: 'works', no: 'needs MediaFlow', s3h: 'Done', s3p: 'Copy the URL or install with one click.',
     s3none: 'Choose sources and generate the URL first.', copy: 'Copy', stremio: 'Install in Stremio', aio: 'Add to AIOStreams',
     aioHint: 'In AIOStreams add a custom addon and paste the copied manifest URL.', back: 'Back', next: 'Next', gen: 'Generate URL',
-    mfY: 'MediaFlow: yes', mfN: 'MediaFlow: none', films: 'movies and series', free: 'free movies', soon: 'soon', url: 'Manifest URL',
+    mfY: 'MediaFlow: yes', mfN: 'MediaFlow: none', films: 'movies and series', url: 'Manifest URL',
     account: 'free account', login: 'filman.cc login', pass: 'Password', acct: 'The account goes encrypted into the manifest URL.', noAcct: 'filman.cc needs a login and password.',
     opts: 'Versions and quality', cam: 'cinema recordings, poor quality', ai: 'AI versions', aiP: 'voice-over, subtitles, dubbing made by AI',
     limit: 'Response time limit (ms)',
@@ -53,7 +53,7 @@ ol .done span{background:#0F172A;color:#fff}ol .cur{background:#0F172A;border-co
 section{display:flex;flex-direction:column;gap:20px}h2{margin:0;font-size:26px}h3{margin:0;font-size:18px}p{margin:0;color:#475569}.err{color:#B91C1C}
 .srcs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .srcs label{display:flex;flex-direction:column;gap:6px;padding:16px;border-radius:14px;border:1px solid #DC143C;background:#fff}
-.srcs label.soon{border-color:#E2E8F0;background:#F8FAFC;opacity:.7}.srcs input{width:18px;height:18px;accent-color:#DC143C}
+.srcs input{width:18px;height:18px;accent-color:#DC143C}
 .srcs b{font-size:16px}.srcs small{font-size:13px;color:#64748B}
 .acct{display:none;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}form:has(input[value="filman"]:checked) .acct{display:grid}
 .acct label,.limit label{display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:600}.acct p{grid-column:1/-1;font-size:13px}
@@ -112,10 +112,9 @@ export function configurePage({ lang, url, mediaflow, manifest }: Opts) {
   other.sort();
   // filman needs an account: off until the user picks it
   const checked = (s: string) => ((!submitted && s !== 'filman') || chosen.includes(s) ? ' checked' : '');
-  const sources = [
-    ...Object.entries(SITES).map(([v, n]) => `<label><input type="checkbox" name="sources" value="${v}"${checked(v)}><b>${n}</b><small>${t.films}${v === 'filman' ? ` · ${t.account}` : ''}</small></label>`),
-    `<label class="soon"><input type="checkbox" disabled><b>cda.pl</b><small>${t.free} · ${t.soon}</small></label>`,
-  ].join('');
+  const sources = Object.entries(SITES)
+    .map(([v, n]) => `<label><input type="checkbox" name="sources" value="${v}"${checked(v)}><b>${n}</b><small>${t.films}${v === 'filman' ? ` · ${t.account}` : ''}</small></label>`)
+    .join('');
   const val = (k: string) => esc(url.searchParams.get(k) ?? '');
   const account = `<div class="acct"><label>${t.login}<input name="filman_login" autocomplete="username" value="${val('filman_login')}"></label>
 <label>${t.pass}<input type="password" name="filman_password" autocomplete="current-password" value="${val('filman_password')}"></label><p>${t.acct}</p></div>`;

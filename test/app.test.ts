@@ -604,7 +604,7 @@ test('configure page lists hostings from code, with MediaFlow', async () => {
   assert.match(html, /every hosting works/);
   assert.match(html, /voe\.sx<\/td><td>via MediaFlow<\/td><td><span class="ok">works/);
   assert.match(html, /savefiles\.com<\/td><td>direct/);
-  assert.match(html, /cda\.pl[\s\S]*soon/);
+  assert.doesNotMatch(html, /cda\.pl/);
 });
 
 test('configure page: CAM and AI versions unchecked by default, kept checked after submit, in the config', async () => {
