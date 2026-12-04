@@ -54,7 +54,7 @@ sites.
 |---|---|
 | AIOStreams: desktop and Android TV | ✅ tested |
 | WuPlay | ✅ tested |
-| Nuvio | ⚪ should work, not tested |
+| Nuvio | 🟡 partly tested in the macOS desktop app: streams from some hostings (e.g. Byse, vidara) start very slowly, up to about a minute; cause unknown |
 | Stremio (without AIOStreams) | ⚪ should work, not tested |
 
 ## 🌐 Supported sites

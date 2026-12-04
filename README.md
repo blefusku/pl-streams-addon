@@ -54,7 +54,7 @@ z filmami i serialami.
 |---|---|
 | AIOStreams: desktop i Android TV | ✅ przetestowane |
 | WuPlay | ✅ przetestowane |
-| Nuvio | ⚪ powinno działać, nie testowane |
+| Nuvio | 🟡 częściowo przetestowane w aplikacji desktop na macOS: streamy z niektórych hostingów (np. Byse, vidara) startują bardzo wolno, nawet ok. minuty; przyczyna nieznana |
 | Stremio (bez AIOStreams) | ⚪ powinno działać, nie testowane |
 
 ## 🌐 Obsługiwane serwisy
