@@ -61,7 +61,8 @@ const QUALITIES: Record<string, string> = { wysoka: '720p', 'średnia': '720p', 
 // Napisy: no PL token (AIOStreams would read Polish audio); WERSJA keeps the owner's PL regex (pol2) matching
 // AI versions (`… AI`): AI lektor / subtitles / dubbing, marked in the name too
 const RELEASE: Record<string, string> = { 'Lektor PL': 'PL.LEKTOR', PL: 'PL', 'Dubbing PL': 'PL.DUBBING', 'Napisy PL': 'WERSJA.NAPISY', 'Napisy PL (auto)': 'WERSJA.NAPISY' };
-const release = (version: string) => (RELEASE[version.replace(/ AI$/, '')] ?? 'PL') + (version.endsWith(' AI') ? '.AI' : '');
+const isAi = (version: string) => version.endsWith(' AI');
+const release = (version: string) => (RELEASE[version.replace(/ AI$/, '')] ?? 'PL') + (isAi(version) ? '.AI' : '');
 const versionOf = (l: Link) => VERSIONS[l.version] ?? l.version;
 const qualityOf = (l: Link) => {
   const q = l.quality.toLowerCase();
@@ -157,10 +158,10 @@ export function createApp(deps: Deps) {
     const play = (l: Link, url: string) => toStream(t, id, l, `${base}/play/${encrypt(url, env.SECRET_KEY)}${hint(url)}`);
     const all = [...new Map(links.map((l) => [l.embedUrl, l])).values()];
     // owner: CAM quality and AI versions are opt-in (configure page)
-    const isCam = (l: Link) => !cfg.cam && qualityOf(l) === 'CAM';
-    const isAi = (l: Link) => !cfg.ai && versionOf(l).endsWith(' AI');
-    const unique = all.filter((l) => !isCam(l) && !isAi(l));
-    if (unique.length < all.length) ctx.log({ msg: 'CAM/AI links dropped', cam: all.filter(isCam).length, ai: all.filter(isAi).length });
+    const dropCam = (l: Link) => !cfg.cam && qualityOf(l) === 'CAM';
+    const dropAi = (l: Link) => !cfg.ai && isAi(versionOf(l));
+    const unique = all.filter((l) => !dropCam(l) && !dropAi(l));
+    if (unique.length < all.length) ctx.log({ msg: 'CAM/AI links dropped', cam: all.filter(dropCam).length, ai: all.filter(dropAi).length });
     const skipped = unique.filter((l) => !usableLink(l)).map((l) => l.hosting);
     for (const h of skipped) noExtractor.set(h, (noExtractor.get(h) ?? 0) + 1);
     if (skipped.length) ctx.log({ msg: 'no extractor, skipped', hostings: skipped, counts: Object.fromEntries(noExtractor) });
