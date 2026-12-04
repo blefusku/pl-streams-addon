@@ -2,8 +2,13 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:
 import type { Account } from './source.ts';
 
 /** `hostsOff` lists disabled hostings, so a hosting added later is on in old URLs too. `accounts`: source name → login.
- * `cam` / `ai`: opt-in to CAM links and AI versions (AI lektor, subtitles, dubbing); off in old URLs. */
-export type Config = { sources: string[]; hostsOff: string[]; accounts?: Record<string, Account>; cam?: boolean; ai?: boolean };
+ * `cam` / `ai`: opt-in to CAM links and AI versions (AI lektor, subtitles, dubbing); off in old URLs.
+ * `timeoutMs`: response time limit, only when not the default (old URLs keep it). */
+export type Config = { sources: string[]; hostsOff: string[]; accounts?: Record<string, Account>; cam?: boolean; ai?: boolean; timeoutMs?: number };
+
+/** Response time limit: Stremio desktop and AIOStreams give up at about 5 s unless the AIOStreams addon timeout is raised. */
+export const TIMEOUT = { min: 1000, max: 12000, def: 4500 };
+const validTimeout = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= TIMEOUT.min && (v as number) <= TIMEOUT.max;
 
 const key = (secret: string) => createHash('sha256').update(secret).digest();
 
@@ -34,7 +39,7 @@ export function decryptConfig(token: string, secret: string): Config | null {
     const accounts = Object.fromEntries(
       Object.entries<Partial<Account>>(cfg?.accounts ?? {}).flatMap(([k, a]) => (filled(a?.login) && filled(a?.password) ? [[k, { login: a.login!, password: a.password! }]] : [])),
     );
-    return Array.isArray(cfg?.sources) ? { sources: strings(cfg.sources), hostsOff: strings(cfg.hostsOff), accounts, cam: cfg.cam === true, ai: cfg.ai === true } : null;
+    return Array.isArray(cfg?.sources) ? { sources: strings(cfg.sources), hostsOff: strings(cfg.hostsOff), accounts, cam: cfg.cam === true, ai: cfg.ai === true, ...(validTimeout(cfg.timeoutMs) && { timeoutMs: cfg.timeoutMs }) } : null;
   } catch {
     return null;
   }

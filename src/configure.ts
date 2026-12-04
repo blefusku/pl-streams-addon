@@ -1,6 +1,7 @@
 import { DIRECT_HOSTS } from './direct.ts';
 import { MEDIAFLOW_HOSTS } from './mediaflow.ts';
 import { SITES } from './source.ts';
+import { TIMEOUT } from './config.ts';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -15,6 +16,8 @@ const T = {
     mfY: 'MediaFlow: tak', mfN: 'MediaFlow: brak', films: 'filmy i seriale', free: 'darmowe filmy', soon: 'wkrótce', url: 'URL manifestu',
     account: 'darmowe konto', login: 'Login do filman.cc', pass: 'Hasło', acct: 'Dane konta trafiają zaszyfrowane do URL-a manifestu.', noAcct: 'filman.cc wymaga loginu i hasła.',
     opts: 'Wersje i jakość', cam: 'nagrania z kina, słaba jakość', ai: 'Wersje AI', aiP: 'lektor, napisy, dubbing generowane przez AI',
+    limit: 'Limit czasu odpowiedzi (ms)',
+    limitP: 'Ile addon czeka na serwisy i hostingi, zanim odpowie (domyślnie 4500 ms). Linki, które nie zdążą, pominie w tej odpowiedzi; ekstrakcja trwa dalej i zwykle są gotowe przy następnym otwarciu. Dłuższy limit = więcej streamów, ale wolniejsza lista. W AIOStreams ustaw Timeout dodatku PL Streams co najmniej 500 ms większy od tej wartości, inaczej AIOStreams przerwie żądanie i nie pokaże żadnego streamu z PL Streams. Stremio bez AIOStreams czeka ok. 5 s, więc tam zostaw 4500.',
   },
   en: {
     other: 'Polski', steps: ['Sources', 'Hostings', 'Install'], s1h: 'Choose sources', s1p: 'New services will show up here when they are ready.',
@@ -26,6 +29,8 @@ const T = {
     mfY: 'MediaFlow: yes', mfN: 'MediaFlow: none', films: 'movies and series', free: 'free movies', soon: 'soon', url: 'Manifest URL',
     account: 'free account', login: 'filman.cc login', pass: 'Password', acct: 'The account goes encrypted into the manifest URL.', noAcct: 'filman.cc needs a login and password.',
     opts: 'Versions and quality', cam: 'cinema recordings, poor quality', ai: 'AI versions', aiP: 'voice-over, subtitles, dubbing made by AI',
+    limit: 'Response time limit (ms)',
+    limitP: 'How long the addon waits for sites and hostings before it answers (default 4500 ms). Links that are not ready are left out of this answer; extraction goes on and they are usually ready the next time. A longer limit gives more streams but a slower list. In AIOStreams set the PL Streams addon Timeout at least 500 ms above this value, or AIOStreams cuts the request and shows no PL Streams stream. Plain Stremio waits about 5 s: keep 4500 there.',
   },
 };
 
@@ -51,8 +56,9 @@ section{display:flex;flex-direction:column;gap:20px}h2{margin:0;font-size:26px}h
 .srcs label.soon{border-color:#E2E8F0;background:#F8FAFC;opacity:.7}.srcs input{width:18px;height:18px;accent-color:#DC143C}
 .srcs b{font-size:16px}.srcs small{font-size:13px;color:#64748B}
 .acct{display:none;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}form:has(input[value="filman"]:checked) .acct{display:grid}
-.acct label{display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:600}.acct p{grid-column:1/-1;font-size:13px}
-.acct input{min-height:44px;padding:0 12px;border:1px solid #CBD5E1;border-radius:10px;font:inherit}
+.acct label,.limit label{display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:600}.acct p{grid-column:1/-1;font-size:13px}
+.limit{display:flex;flex-direction:column;gap:8px;max-width:420px}.limit p{font-size:13px}
+.acct input,.limit input{min-height:44px;padding:0 12px;border:1px solid #CBD5E1;border-radius:10px;font:inherit}
 table{width:100%;border-collapse:collapse;font-size:14px}th{text-align:left;color:#64748B;font-weight:600;padding:8px 0}
 td{border-top:1px solid #F1F5F9;padding:10px 0;color:#475569}td:nth-child(2){font-weight:600;color:#0F172A}
 td input{width:18px;height:18px;accent-color:#DC143C}tr:has(td input:enabled){cursor:pointer}tr:has(td input:enabled):hover td{background:#F8FAFC}
@@ -85,6 +91,12 @@ export function filmanAccount(url: URL) {
   return login && password ? { login, password } : undefined;
 }
 
+/** Response time limit from the form: clamped to the range; empty or not an integer gives the default. */
+export function formTimeout(url: URL) {
+  const ms = Number(url.searchParams.get('timeoutMs') || NaN);
+  return Number.isInteger(ms) ? Math.min(TIMEOUT.max, Math.max(TIMEOUT.min, ms)) : TIMEOUT.def;
+}
+
 type Opts = { lang: 'pl' | 'en'; url: URL; mediaflow: boolean; manifest: string };
 
 export function configurePage({ lang, url, mediaflow, manifest }: Opts) {
@@ -114,6 +126,7 @@ export function configurePage({ lang, url, mediaflow, manifest }: Opts) {
   };
   // opt-in: unchecked unless the form sent it
   const opt = (k: string, name: string, info: string) => `<label><input type="checkbox" name="${k}" value="1"${url.searchParams.has(k) ? ' checked' : ''}><b>${name}</b><small>${info}</small></label>`;
+  const limit = `<div class="limit"><label>${t.limit}<input type="number" name="timeoutMs" min="${TIMEOUT.min}" max="${TIMEOUT.max}" step="100" value="${formTimeout(url)}"></label><p>${t.limitP}</p></div>`;
   const hosts = [...DIRECT_HOSTS.map((h) => row(h, true)), ...MEDIAFLOW_HOSTS.map((h) => row(h, false))].join('');
   const install = manifest
     ? `<p>${t.s3p}</p><div class="url"><input id="url" readonly aria-label="${t.url}" value="${esc(manifest)}"><button type="button" id="copy" class="btn">${t.copy}</button></div>
@@ -130,7 +143,7 @@ export function configurePage({ lang, url, mediaflow, manifest }: Opts) {
 <section><h2>${t.s1h}</h2><p>${t.s1p}</p>${submitted && !chosen.length ? `<p class="err">${t.pick}</p>` : ''}${submitted && chosen.includes('filman') && !filmanAccount(url) ? `<p class="err">${t.noAcct}</p>` : ''}<div class="srcs">${sources}</div>${account}</section>
 <section><h2>${t.s2h}</h2><p>${mediaflow ? t.on : `${t.off}${DIRECT_HOSTS.join(', ')}.`} ${t.s2p}</p>
 <table><thead><tr><th>${t.use}</th><th>${t.host}</th><th>${t.mode}</th><th>${t.status}</th></tr></thead><tbody>${hosts}</tbody></table>
-<h3>${t.opts}</h3><div class="srcs">${opt('cam', 'CAM', t.cam)}${opt('ai', t.ai, t.aiP)}</div></section>
+<h3>${t.opts}</h3><div class="srcs">${opt('cam', 'CAM', t.cam)}${opt('ai', t.ai, t.aiP)}</div>${limit}</section>
 <section${manifest ? '' : ' hidden'}><h2>${t.s3h}</h2>${install}</section>
 </div>
 <div class="nav"><button type="button" id="back" class="btn" hidden>${t.back}</button><button id="next" class="btn go" data-next="${t.next}" data-gen="${t.gen}">${t.gen}</button></div>

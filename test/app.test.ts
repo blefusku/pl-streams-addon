@@ -623,6 +623,25 @@ test('configure page: CAM and AI versions unchecked by default, kept checked aft
   assert.match(camOnly, /name="cam" value="1" checked>[\s\S]*name="ai" value="1">/);
 });
 
+test('configure page: response time limit field shows 4500 by default, hint about AIOStreams; 8000 goes into the config, 20000 is clamped, 4500 and garbage are not stored', async () => {
+  const { base } = await start();
+  assert.match(await page(base, '?lang=pl'), /<label>Limit czasu odpowiedzi \(ms\)<input type="number" name="timeoutMs" min="1000" max="12000" step="100" value="4500"><\/label><p>[^<]*AIOStreams[^<]*<\/p>/);
+  assert.match(await page(base, '?lang=en'), /<label>Response time limit \(ms\)<input type="number" name="timeoutMs"[^>]*value="4500"><\/label><p>[^<]*AIOStreams[^<]*<\/p>/);
+  const post = async (timeout: string) => {
+    const res = await (await fetch(`${base}/configure`, { method: 'POST', body: new URLSearchParams(`submitted=1&lang=en&sources=zaluknij&timeoutMs=${timeout}`) })).text();
+    return { res, cfg: decryptConfig(res.match(/http:\/\/[^"<\s]+\/([^/]+)\/manifest\.json/)![1], 'test-secret')! };
+  };
+  const eight = await post('8000');
+  assert.match(eight.res, /name="timeoutMs"[^>]*value="8000">/);
+  assert.equal(eight.cfg.timeoutMs, 8000);
+  assert.equal((await post('20000')).cfg.timeoutMs, 12000);
+  assert.equal((await post('200')).cfg.timeoutMs, 1000);
+  assert.ok(!('timeoutMs' in (await post('4500')).cfg), 'the default is not stored');
+  const junk = await post('abc');
+  assert.ok(!('timeoutMs' in junk.cfg));
+  assert.match(junk.res, /name="timeoutMs"[^>]*value="4500">/);
+});
+
 test('configure page without MediaFlow: only direct hostings work', async () => {
   const { MEDIAFLOW_URL, ...noMf } = env();
   const { base } = await start(undefined, { env: noMf });
@@ -1056,6 +1075,14 @@ test('config: CAM and AI opt-ins survive the round trip; an old config or a non-
   assert.deepEqual(flags({ sources: ['zaluknij'], hostsOff: [], cam: 'yes', ai: 1 }), [false, false]);
 });
 
+test('config: response time limit survives the round trip; an old config or a value out of range has none', () => {
+  const timeout = (cfg: object) => decryptConfig(encryptConfig(cfg as never, 'k'), 'k')!.timeoutMs;
+  assert.equal(timeout({ sources: ['zaluknij'], hostsOff: [], timeoutMs: 12000 }), 12000);
+  assert.equal(timeout({ sources: ['zaluknij'] }), undefined);
+  assert.equal(timeout({ sources: ['zaluknij'], hostsOff: [], timeoutMs: 60000 }), undefined);
+  assert.equal(timeout({ sources: ['zaluknij'], hostsOff: [], timeoutMs: '8000' }), undefined);
+});
+
 test('filman without an account in the config: empty list, clear log entry, no filman call', async () => {
   const s = await start(web(), { env: solvedEnv() });
   const res = await fetch(`${s.base}/${filmanConfig()}/stream/movie/tt1375666.json`);
@@ -1209,4 +1236,22 @@ test('Byse links with one code share one extraction, whatever the domain or wrap
   assert.equal((await streams(s, 'tt1375666')).length, 2);
   assert.equal(s.calls.filter((c) => c.pathname.endsWith('/embed/details')).length, 1);
   assert.ok(!s.calls.some((c) => c.hostname === 'streamlyplayero.online'));
+});
+
+test('response time limit: 8000 ms in the config lets a slow link through that the default (old config without the field) drops; deps scale with it', async () => {
+  // vidara answers after 400 ms, or fails when the per-link cap aborts it
+  const slow: Route = (u, init) =>
+    u.href === 'https://vidara.to/api/stream'
+      ? new Promise((resolve, reject) => {
+          const t = setTimeout(() => resolve(undefined), 400);
+          init.signal?.addEventListener('abort', () => (clearTimeout(t), reject(init.signal!.reason)));
+        })
+      : undefined;
+  // the 4500 ms default at 1/10 scale: 450 ms budget, 300 ms per link; 8000 → 800 ms, 533 ms
+  const run = async (extra: string) => {
+    const s = await start(web(slow), { env: noMediaflowEnv(), budgetMs: 450, extractTimeoutMs: 300, sources: [source('zaluknij', async () => [vidaraLink('zaluknij')])] });
+    return (await streams(s, 'tt1375666', 'movie', undefined, extra)).length;
+  };
+  assert.equal(await run(''), 0);
+  assert.equal(await run('&timeoutMs=8000'), 1);
 });

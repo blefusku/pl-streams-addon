@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { decrypt, decryptConfig, encrypt, encryptConfig, type Config } from './config.ts';
+import { decrypt, decryptConfig, encrypt, encryptConfig, TIMEOUT, type Config } from './config.ts';
 import { cloudflareClient } from './cloudflare.ts';
 import { findTitle, type Title } from './tmdb.ts';
 import { zaluknij } from './zaluknij.ts';
@@ -9,7 +9,7 @@ import { filman } from './filman.ts';
 import { SITES, type Ctx, type Link, type Query, type Source } from './source.ts';
 import { extract, extractorFor, lazyUrl, proxyUrl } from './mediaflow.ts';
 import { byseCode, directFor, family, type Resolved } from './direct.ts';
-import { configurePage, filmanAccount, hostsOff, pickLang } from './configure.ts';
+import { configurePage, filmanAccount, formTimeout, hostsOff, pickLang } from './configure.ts';
 import { readFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { BlockList, isIP } from 'node:net';
@@ -112,7 +112,7 @@ const HOUR = 60 * MIN;
 /** TTLs: page URLs rarely move; link lists change; extracted URLs live ≥4 h (PLS-2), keep well under; Byse URLs live 3 h (`e=10800`). */
 const TTL = { page: 30 * 24 * HOUR, links: 3 * HOUR, extract: 30 * MIN, byse: 2 * HOUR, empty: 10 * MIN, failed: 2 * MIN };
 /** A cold Byse extraction (~8 requests + PoW) outlasts the per-link cap: it runs detached from the request with this timeout. */
-const BYSE_TIMEOUT_MS = 15_000;
+const BYSE_TIMEOUT_MS = 30_000;
 /** A site that is down (timeout, lost the request budget, connection error); a parse error or a bad status is not. */
 /** How long every request skips a source after 2 strikes in a row. */
 const SKIP_MS = 2 * MIN;
@@ -165,9 +165,11 @@ export function createApp(deps: Deps) {
   const health = new Map<string, { fails: number; until: number; last: number }>();
   /** Direct wins over MediaFlow; MediaFlow only when configured. */
   const usableLink = (l: Pick<Link, 'hosting'>) => Boolean(directFor(l) || (env.MEDIAFLOW_URL && extractorFor(l)));
-  const resolve = (l: Link, signal: AbortSignal): Promise<Resolved> =>
-    directFor(l)?.(deps.fetch, l.embedUrl, l.hosting === 'byse' ? AbortSignal.timeout(BYSE_TIMEOUT_MS) : AbortSignal.any([signal, AbortSignal.timeout(mf.timeoutMs)])) ??
-    extract(mf, l, signal);
+  /** The user's limit scales the deps (default budget 4500 ms, per-link cap 3000 ms = 2/3 of it); tests inject small deps. */
+  const scale = (cfg: Config) => (cfg.timeoutMs ?? TIMEOUT.def) / TIMEOUT.def;
+  const resolve = (l: Link, signal: AbortSignal, timeoutMs: number): Promise<Resolved> =>
+    directFor(l)?.(deps.fetch, l.embedUrl, l.hosting === 'byse' ? AbortSignal.timeout(BYSE_TIMEOUT_MS) : AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])) ??
+    extract({ ...mf, timeoutMs }, l, signal);
   const orEmpty = (long: number) => (v: unknown) => (v && (!Array.isArray(v) || v.length) ? long : TTL.empty);
 
   /** One source end to end: links → hosting filter → extraction → streams. */
@@ -189,6 +191,7 @@ export function createApp(deps: Deps) {
     for (const h of skipped) noExtractor.set(h, (noExtractor.get(h) ?? 0) + 1);
     if (skipped.length) ctx.log({ msg: 'no extractor, skipped', hostings: skipped, counts: Object.fromEntries(noExtractor) });
     const usable = unique.filter((l) => usableLink(l) && !cfg.hostsOff.includes(l.hosting));
+    const cap = Math.round(mf.timeoutMs * scale(cfg));
     const lazy = env.EXTRACT_MODE === 'lazy'; // MediaFlow links only; direct links are always resolved here
     const urls = await ctx.time('extract', () =>
       Promise.all(
@@ -199,10 +202,10 @@ export function createApp(deps: Deps) {
           const code = byse && byseCode(l.embedUrl);
           const key = code ? `byse:${code}` : l.embedUrl;
           const job = cached(`extract:${key}`, (u) => (u ? (byse ? TTL.byse : TTL.extract) : TTL.failed), () =>
-            resolve(l, ctx.signal).catch((e) => (ctx.log({ msg: 'extract failed', hosting: l.hosting, error: String(e) }), '')),
+            resolve(l, ctx.signal, cap).catch((e) => (ctx.log({ msg: 'extract failed', hosting: l.hosting, error: String(e) }), '')),
           );
           // Byse: wait the per-link cap at most, ending before the source deadline; the job keeps filling the cache
-          const wait = Math.min(mf.timeoutMs, endsAt - Date.now() - 100);
+          const wait = Math.min(cap, endsAt - Date.now() - 100);
           return byse ? Promise.race([job, sleep(wait, '' as const, { ref: false })]) : job;
         }),
       ),
@@ -229,7 +232,7 @@ export function createApp(deps: Deps) {
       }
     };
     const started = Date.now();
-    const budget = deps.budgetMs ?? 4500;
+    const budget = Math.round((deps.budgetMs ?? TIMEOUT.def) * scale(cfg));
     const signal = AbortSignal.timeout(budget);
     const deadline = new Promise<never>((_, reject) =>
       signal.addEventListener('abort', () => reject(new DOMException('request budget exceeded', 'TimeoutError')), { once: true }),
@@ -300,8 +303,9 @@ export function createApp(deps: Deps) {
     const off = hostsOff(url, Boolean(env.MEDIAFLOW_URL));
     const filman = chosen.includes('filman') ? filmanAccount(url) : undefined;
     const accounts = filman && { filman };
+    const timeoutMs = formTimeout(url);
     const ready = chosen.length && (!chosen.includes('filman') || filman); // filman without an account: the page asks for it
-    const manifest = ready ? `${publicBase(req)}/${encryptConfig({ sources: chosen, hostsOff: off, ...(accounts && { accounts }), ...(has('cam') && { cam: true }), ...(has('ai') && { ai: true }) }, env.SECRET_KEY)}/manifest.json` : '';
+    const manifest = ready ? `${publicBase(req)}/${encryptConfig({ sources: chosen, hostsOff: off, ...(accounts && { accounts }), ...(has('cam') && { cam: true }), ...(has('ai') && { ai: true }), ...(timeoutMs !== TIMEOUT.def && { timeoutMs }) }, env.SECRET_KEY)}/manifest.json` : '';
     const lang = pickLang(url.searchParams.get('lang'), req.headers['accept-language']);
     return configurePage({ lang, url, mediaflow: Boolean(env.MEDIAFLOW_URL), manifest });
   }
