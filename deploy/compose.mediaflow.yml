@@ -1,6 +1,6 @@
 # Override: adds MediaFlow for the hostings without a direct extractor. Run from /root/plstreams:
 #   docker compose -f deploy/compose.yml -f deploy/compose.mediaflow.yml --env-file .env up -d --build
-# .env: MEDIAFLOW_PASSWORD, MEDIAFLOW_PUBLIC_URL (LAN address of MediaFlow), optional EXTRACT_MODE.
+# .env: MEDIAFLOW_PASSWORD, MEDIAFLOW_PUBLIC_URL, optional MEDIAFLOW_PATH and EXTRACT_MODE.
 services:
   addon:
     environment:
@@ -11,3 +11,5 @@ services:
     ports: ["${LAN_IP}:8889:8888"]
     environment:
       APP__AUTH__API_PASSWORD: ${MEDIAFLOW_PASSWORD}
+      # prefix in the URLs MediaFlow writes into playlists; the reverse proxy strips it before forwarding
+      APP__SERVER__PATH: ${MEDIAFLOW_PATH:-}
