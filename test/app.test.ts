@@ -184,8 +184,12 @@ test('movie with PL title different from original: playable MediaFlow streams wi
   // torrent-like filename so AIOStreams parses title, year, resolution, language and PL regex
   assert.equal(voe.behaviorHints.filename, 'Inception.2010.720p.WEB-DL.PL.LEKTOR-zaluknij.mp4');
   assert.equal(voe.behaviorHints.indexer, 'zaluknij.cc · voe.sx');
-  // AIOStreams marks URLs ending in .m3u8 as live, so players get an addon redirect instead
-  assert.match(voe.url, new RegExp(`^${s.base}/play/[\\w-]+$`));
+  // AIOStreams marks URLs ending in .m3u8 as live, so players get an addon redirect instead; the ISM
+  // suffix tells ExoPlayer it is HLS (WuPlay error 3003 without it), and AIOStreams' regex misses it
+  assert.match(voe.url, new RegExp(`^${s.base}/play/[\\w-]+\\.ism/manifest\\(format=m3u8-aapl\\)$`));
+  const doodS = list.find((x) => x.description.includes("doodstream"))!;
+  assert.match(doodS.url, new RegExp(`^${s.base}/play/[\\w-]+$`), 'progressive streams get no HLS hint');
+  assert.equal((await target(doodS.url)).pathname, '/proxy/stream');
   assert.ok(!voe.url.includes('mf-pass'), 'MediaFlow password hidden from AIOStreams');
   const u = await target(voe.url);
   assert.equal(u.origin + u.pathname, 'https://mf.example/proxy/hls/manifest.m3u8');

@@ -134,7 +134,10 @@ export function createApp(deps: Deps) {
     });
     if (!page) return [];
     // AIOStreams marks URLs ending in .m3u8 as live (no seeking): hand out an addon redirect, stream URL encrypted
-    const play = (l: Link, url: string) => toStream(page.title, id, l, `${base}/play/${encrypt(url, env.SECRET_KEY)}`);
+    // HLS gets an ISM-style suffix: ExoPlayer reads it as HLS (WuPlay error 3003 and stutter without a hint),
+    // AIOStreams' live check (path ends in .m3u8) misses it
+    const hint = (url: string) => (new URL(url).pathname.endsWith('.m3u8') ? '.ism/manifest(format=m3u8-aapl)' : '');
+    const play = (l: Link, url: string) => toStream(page.title, id, l, `${base}/play/${encrypt(url, env.SECRET_KEY)}${hint(url)}`);
     const fresh = page.html; // series page HTML when the search just fetched it; used once,
     delete page.html; // then dropped so the 30-day cache keeps the URL only
     const linksUrl =
@@ -209,7 +212,7 @@ ${manifest ? `<p>URL manifestu:</p><p><code>${esc(manifest)}</code></p><p><a hre
     if (url.pathname === '/' || url.pathname === '/configure' || /^\/[^/]+\/configure$/.test(url.pathname))
       return send(200, configurePage(req, url), 'text/html');
     if (url.pathname === '/manifest.json') return send(200, MANIFEST);
-    const play = url.pathname.match(/^\/play\/([^/]*)$/);
+    const play = url.pathname.match(/^\/play\/([^/]*?)(?:\.ism\/manifest\(format=m3u8-aapl\))?$/);
     if (play) {
       let target: string;
       try {
