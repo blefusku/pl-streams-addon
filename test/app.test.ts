@@ -1303,7 +1303,7 @@ const bajeczkiWeb: Route = (u, i) => {
 test('bajeczki24.pl: Znachor (2023) → title page iframe → Byse stream; Byse down → empty list, logged, 200', async () => {
   const s = await start(web((u, i) => bajeczkiWeb(u, i) ?? byseWeb()(u, i)), { env: noMediaflowEnv(), ...byseSlow });
   const list = await streams(s, 'tt27675583', 'movie', ['bajeczki']);
-  assert.deepEqual(list.map((x) => x.description), ['PL · SD · bajeczki24.pl · byse']);
+  assert.deepEqual(list.map((x) => x.description), ['PL · 1080p · bajeczki24.pl · byse']);
   assert.equal((await target(list[0].url)).href, BYSE_STRAIGHT);
   assert.ok(s.calls.some((c) => c.href === 'https://bysesukior.com/api/videos/2ot66w047b9d/embed/details'));
 
@@ -1317,6 +1317,6 @@ test('bajeczki24.pl: Znachor (2023) → title page iframe → Byse stream; Byse 
 test('bajeczki24.pl cartoon episode: tt…:1:1 → series page by TMDB tv id → episode iframe → Byse stream', async () => {
   const s = await start(web((u, i) => bajeczkiWeb(u, i) ?? byseWeb()(u, i)), { env: noMediaflowEnv(), ...byseSlow });
   const list = await streams(s, 'tt1865718:1:1', 'series', ['bajeczki']);
-  assert.deepEqual(list.map((x) => x.description), ['PL · SD · bajeczki24.pl · byse']);
+  assert.deepEqual(list.map((x) => x.description), ['PL · 1080p · bajeczki24.pl · byse']);
   assert.ok(s.calls.some((c) => c.href === 'https://bysesukior.com/api/videos/38h0krrff44k/embed/details'));
 });

@@ -103,8 +103,8 @@ export function bajeczki(f: typeof fetch): Source {
         const html = await time('links', () => page(target));
         const src = html?.match(/<iframe[^>]+src="([^"]+)"/)?.[1] ?? '';
         if (!hostOf(src)) return (log(html === null ? { msg: 'bajeczki: not found', path: target } : { msg: 'bajeczki: no player', path: target }), []);
-        // audio tracks are picked in the Byse player: the page names no version
-        return [{ embedUrl: src, hosting: hostOf(src), version: 'PL', quality: '', service: 'bajeczki' } satisfies Link];
+        // audio tracks are picked in the Byse player: the page names no version; owner: quality is mostly FHD
+        return [{ embedUrl: src, hosting: hostOf(src), version: 'PL', quality: '1080p', service: 'bajeczki' } satisfies Link];
       });
     },
   };
