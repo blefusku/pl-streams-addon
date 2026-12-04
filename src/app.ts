@@ -108,6 +108,8 @@ const HOUR = 60 * MIN;
 /** TTLs: page URLs rarely move; link lists change; extracted URLs live ≥4 h (PLS-2), keep well under. */
 const TTL = { page: 30 * 24 * HOUR, links: 3 * HOUR, extract: 30 * MIN, empty: 10 * MIN, failed: 2 * MIN };
 /** A site that is down (timeout, lost the request budget, connection error); a parse error or a bad status is not. */
+/** How long every request skips a source after 2 strikes in a row. */
+const SKIP_MS = 2 * MIN;
 const isDown = (e: unknown) => e instanceof Error && (e.name === 'TimeoutError' || e.message === 'fetch failed');
 
 /** In-process TTL cache of promises (concurrent callers share one fetch); rejections are not kept. */
@@ -143,10 +145,8 @@ export function createApp(deps: Deps) {
 
   const cached = ttlCache();
   const noExtractor = new Map<string, number>();
-  /** Source name → time until which every request skips it: a site that is down would eat the whole budget each time. */
-  const downUntil = new Map<string, number>();
-  /** Source name → failures in a row: one slow request (a cold title) does not take a site out. */
-  const downCount = new Map<string, number>();
+  /** Source name → strikes in a row, skip end, last strike: a site that is down would eat the whole budget each time. */
+  const health = new Map<string, { fails: number; until: number; last: number }>();
   /** Direct wins over MediaFlow; MediaFlow only when configured. */
   const usableLink = (l: Pick<Link, 'hosting'>) => Boolean(directFor(l) || (env.MEDIAFLOW_URL && extractorFor(l)));
   const resolve = (l: Link, signal: AbortSignal): Promise<Resolved> =>
@@ -204,7 +204,8 @@ export function createApp(deps: Deps) {
       }
     };
     const started = Date.now();
-    const signal = AbortSignal.timeout(deps.budgetMs ?? 4500);
+    const budget = deps.budgetMs ?? 4500;
+    const signal = AbortSignal.timeout(budget);
     const deadline = new Promise<never>((_, reject) =>
       signal.addEventListener('abort', () => reject(new DOMException('request budget exceeded', 'TimeoutError')), { once: true }),
     );
@@ -240,15 +241,20 @@ export function createApp(deps: Deps) {
           account: cfg.accounts?.[s.name],
           usable: (hosting) => usableLink({ hosting }),
         };
-        const until = downUntil.get(s.name) ?? 0;
-        if (until > Date.now()) return ctx.log({ msg: 'source skipped', until: new Date(until).toISOString() }), [];
+        const h = health.get(s.name) ?? { fails: 0, until: 0, last: 0 };
+        health.set(s.name, h);
+        if (h.until > Date.now()) return ctx.log({ msg: 'source skipped', until: new Date(h.until).toISOString() }), [];
+        const t0 = Date.now();
         return Promise.race([sourceStreams(s, q, id, cfg, ctx, base), deadline]).then(
-          (list) => (downCount.delete(s.name), list),
+          (list) => ((h.fails = 0), list),
           (e) => {
             ctx.log({ msg: 'source failed', error: String(e) });
-            const fails = isDown(e) ? (downCount.get(s.name) ?? 0) + 1 : 0;
-            downCount.set(s.name, fails);
-            if (fails >= 2) downUntil.set(s.name, Date.now() + TTL.failed);
+            const now = Date.now();
+            // a strike: down after a fair share of the budget (not starved by TMDB); concurrent requests on one hiccup count once
+            if (isDown(e) && now - t0 > budget / 2 && now - h.last > 1000) {
+              h.last = now;
+              if (++h.fails >= 2) Object.assign(h, { fails: 0, until: now + SKIP_MS });
+            }
             return [];
           },
         );

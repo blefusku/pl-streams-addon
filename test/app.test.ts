@@ -670,37 +670,68 @@ test('sources run in parallel: one failing and one hanging source do not stop th
   assert.equal((seen as { title: { tmdb: number } }).title.tmdb, 27205);
 });
 
-test('a source that times out twice in a row is skipped by every request for 2 min, then tried again; one failure, a plain error or an empty result is not', async (t) => {
-  let now = Date.now();
-  t.mock.method(Date, 'now', () => now);
+/** Real clock plus `skew` ms: strikes need elapsed time, the 2 min skip needs a jump. */
+function skewedClock(t: { mock: { method: (o: DateConstructor, m: 'now', f: () => number) => unknown } }) {
+  const real = Date.now.bind(Date);
+  const clock = { skew: 0 };
+  t.mock.method(Date, 'now', () => real() + clock.skew);
+  return clock;
+}
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const timeout = () => new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+
+test('a source that times out twice in a row is skipped for 2 min, then needs 2 strikes again; one failure, a plain error or an empty result is not', async (t) => {
+  const clock = skewedClock(t);
   const calls: Record<string, number> = {};
   const counted = (name: string, links: Source['links']) => source(name, (q, ctx) => ((calls[name] = (calls[name] ?? 0) + 1), links(q, ctx)));
-  const timeout = () => new DOMException('The operation was aborted due to timeout', 'TimeoutError');
   const sources = [
     counted('ok', async () => [vidaraLink('ok')]),
-    counted('down', async () => { throw timeout(); }),
+    counted('down', async () => { await sleep(200); throw timeout(); }),
     counted('hang', () => new Promise(() => {})),
-    counted('flaky', async () => { if (calls.flaky % 2) throw timeout(); return []; }), // fails, answers, fails…: the count resets
+    counted('flaky', async () => { if (calls.flaky % 2 === 0) return new Promise(() => {}); return []; }), // answers, hangs, answers…: success resets
     counted('broken', async () => { throw new Error('HTML changed'); }),
     counted('empty', async () => []),
   ];
   const names = sources.map((x) => x.name);
   const s = await start(web(), { env: solvedEnv(), budgetMs: 300, sources });
-  await streams(s, 'tt1375666', 'movie', names);
-  now += 10_000;
-  await streams(s, 'tt1375666', 'movie', names);
-  assert.deepEqual(calls, { ok: 2, down: 2, hang: 2, flaky: 2, broken: 2, empty: 2 }, 'one failure: still tried');
-  now += 60_000;
+  const round = async () => ((clock.skew += 10_000), streams(s, 'tt1375666', 'movie', names));
+  await round();
+  await round();
+  assert.deepEqual(calls, { ok: 2, down: 2, hang: 2, flaky: 2, broken: 2, empty: 2 }, 'one strike: still tried');
   const t0 = performance.now();
-  const list = await streams(s, 'tt1160419', 'movie', names);
+  const list = await round();
   assert.ok(performance.now() - t0 < 250, 'no wait for the skipped hanging source');
   assert.deepEqual(list.map((x) => x.description), ['Lektor PL · 720p · ok · vidara.to']);
-  assert.deepEqual(calls, { ok: 3, down: 2, hang: 2, flaky: 3, broken: 3, empty: 3 }, 'two in a row: skipped');
+  assert.deepEqual(calls, { ok: 3, down: 2, hang: 2, flaky: 3, broken: 3, empty: 3 }, 'two strikes in a row: skipped');
   const skipped = s.logs.filter((l) => (l as { msg?: string }).msg === 'source skipped') as { source: string }[];
   assert.deepEqual(skipped.map((l) => l.source).sort(), ['down', 'hang']);
-  now += 60_001;
-  await streams(s, 'tt1375666', 'movie', names);
-  assert.deepEqual(calls, { ok: 4, down: 3, hang: 3, flaky: 4, broken: 4, empty: 4 }, 'tried again after 2 min');
+  clock.skew += 2 * 60_000;
+  await round();
+  await round();
+  assert.deepEqual(calls, { ok: 5, down: 4, hang: 4, flaky: 5, broken: 5, empty: 5 }, 'after 2 min: tried, and one strike is not enough again');
+});
+
+test('breaker strikes: not when TMDB ate the budget, once for concurrent requests, a plain error keeps the count', async (t) => {
+  const clock = skewedClock(t);
+  const calls: Record<string, number> = {};
+  const counted = (name: string, links: Source['links']) => source(name, (q, ctx) => ((calls[name] = (calls[name] ?? 0) + 1), links(q, ctx)));
+  let slowTmdb = true;
+  const tmdb: Route = async (u) => (u.hostname === 'api.themoviedb.org' && slowTmdb ? (await sleep(220), json(fx('tmdb/find-tt1375666.json'))) : undefined);
+  // hangs, but call 5 is a plain error between two strikes
+  const sources = [counted('hang', () => (calls.hang === 5 ? Promise.reject(new Error('HTML changed')) : new Promise(() => {})))];
+  const s = await start(web(tmdb), { env: solvedEnv(), budgetMs: 300, sources });
+  const ask = (id: string) => ((clock.skew += 10_000), streams(s, id, 'movie', ['hang']));
+  await ask('tt1'); // the source had ~80 ms of 300: no strike
+  await ask('tt2');
+  slowTmdb = false;
+  assert.equal(calls.hang, 2);
+  clock.skew += 10_000;
+  await Promise.all([streams(s, 'tt1375666', 'movie', ['hang']), streams(s, 'tt1375666', 'movie', ['hang'])]); // one hiccup: one strike
+  await ask('tt1375666'); // plain error: the count stays 1
+  await ask('tt1375666'); // second strike
+  assert.equal(calls.hang, 6);
+  await ask('tt1375666');
+  assert.equal(calls.hang, 6, 'skipped');
 });
 
 test('episode request passes season and episode to the source', async () => {

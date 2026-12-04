@@ -11,6 +11,14 @@ const VERSIONS: Record<string, string> = { lektor: 'Lektor PL', 'lektor-ai': 'Le
 const newsIdOf = (url: string) => Number(url.match(/\/(\d+)-[^/]*\.html$/)?.[1]) || 0;
 const decode = (s: string) => s.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&amp;/g, '&');
 
+/** Release quality the title page states: `cam` (CAM, TS, Kino), a resolution, or '' when vague (`HD`) or missing. */
+export function pageQuality(html: string) {
+  const label = decode(html.match(/pmovie__quality[^>]*>[^<]*<div>([^<]*)/)?.[1] ?? '');
+  if (/\b(cam|ts|kino)\b/i.test(label)) return 'cam';
+  if (/\b(4k|uhd)\b/i.test(label)) return '2160p';
+  return label.match(/\b\d{3,4}p\b/i)?.[0].toLowerCase() ?? '';
+}
+
 /** DLE full-text search; `titleonly=3` matches the PL title only (precise, but blind to original titles). */
 const searchUrl = (q: string, titleonly: boolean) =>
   `${BASE}/index.php?do=search&subaction=search${titleonly ? '&full_search=1&titleonly=3' : ''}&story=${encodeURIComponent(q)}`;
@@ -101,13 +109,13 @@ export function serialevip(f: typeof fetch): Source {
           const body = await time('links', () => get(`${BASE}/engine/ajax/controller.php?mod=playlists&news_id=${id}&xfield=pl`, signal));
           return String(JSON.parse(body).response ?? '');
         }),
-        cached(`quality:${id}`, 'links', async () => decode((await get(page, signal)).match(/pmovie__quality[^>]*>[^<]*<div>([^<]*)/)?.[1] ?? '').trim()).catch(
+        // own 2 s: a hanging title page must not cost the links
+        cached(`quality:${id}`, 'links', async () => pageQuality(await get(page, AbortSignal.any([signal, AbortSignal.timeout(2000)])))).catch(
           (e) => (log({ msg: 'serialevip: title page failed', page, error: String(e) }), ''),
         ),
       ]);
       // owner: a concrete page quality (CAM/TS/Kino, 720p…) beats the KVS file label; `HD` says nothing
-      const pageQuality = /cam|ts|kino/i.test(quality) ? 'cam' : (quality.match(/\d{3,4}p/i)?.[0].toLowerCase() ?? '');
-      const links = parsePlaylist(tree, season, episode).map((l) => (pageQuality && l.quality !== 'cam' ? { ...l, quality: pageQuality } : l));
+      const links = parsePlaylist(tree, season, episode).map((l) => (quality && l.quality !== 'cam' ? { ...l, quality } : l));
       if (!links.length) log(season === undefined ? { msg: 'serialevip: empty playlist', news_id: id } : { msg: 'serialevip: no such episode', news_id: id, season, episode });
       return links;
     },

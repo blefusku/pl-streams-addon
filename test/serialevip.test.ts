@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { serialevip } from '../src/serialevip.ts';
+import { pageQuality, serialevip } from '../src/serialevip.ts';
 import { directFor } from '../src/direct.ts';
 import type { Ctx, Query } from '../src/source.ts';
 
@@ -221,10 +221,19 @@ test('title page quality: CAM/Kino or TS makes every link `cam`, a resolution is
     return (await serialevip(s.fetch).links(movie('Diuna', 'Dune', 2021, 'tt1160419', 438631), ctx().c)).map((l) => l.quality);
   };
   assert.deepEqual(await quality(html(fx('serialevip/title-the-odyssey-2026.html'))), ['cam', 'cam']);
-  assert.deepEqual(await quality(html(diuna.replace('<div>HD</div>', '<div>HDTS</div>'))), ['cam', 'cam']);
   assert.deepEqual(await quality(html(diuna.replace('<div>HD</div>', '<div>1080p</div>'))), ['1080p', '1080p']);
   assert.deepEqual(await quality(undefined), ['', ''], 'recorded Diuna page: HD');
   assert.deepEqual(await quality(html('not found', 404)), ['', ''], 'a failed title page does not cost the links');
+});
+
+test('pageQuality: CAM, TS, Kino as words are `cam`; 4K/UHD 2160p; a resolution as is; vague or missing is empty', () => {
+  const page = (label: string) => fx('serialevip/title-diuna-2021.html').replace('<div>HD</div>', `<div>${label}</div>`);
+  const cases: Record<string, string> = {
+    'CAM/Kino': 'cam', TS: 'cam', 'kino': 'cam', 'Wersja kinowa': '', Shorts: '', HD: '', '4K': '2160p', UHD: '2160p', '720p': '720p', '1080P': '1080p',
+  };
+  for (const [label, want] of Object.entries(cases)) assert.equal(pageQuality(page(label)), want, label);
+  assert.equal(pageQuality(fx('serialevip/title-the-odyssey-2026.html')), 'cam');
+  assert.equal(pageQuality('<html>no quality block</html>'), '');
 });
 
 test('a posterless card with no year in its slug still gets its title page checked', async () => {
