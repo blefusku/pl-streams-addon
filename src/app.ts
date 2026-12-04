@@ -72,11 +72,11 @@ const dots = (s: string) => s.replace(/ł/g, 'l').replace(/Ł/g, 'L').normalize(
 const pad = (n: string) => n.padStart(2, '0');
 
 /** Torrent-like name for AIOStreams' parser: original title (PL title when the original folds to nothing). */
-function releaseName(t: Title, service: string, version: string, quality: string, id: string) {
+function releaseName(t: Title, version: string, quality: string, id: string) {
   const [, season, episode] = id.split(':');
   const title = dots(t.original) || dots(t.title);
   const when = season ? `S${pad(season)}E${pad(episode)}` : t.year || '';
-  return [title, when, quality === 'CAM' ? 'CAM' : `${quality}.WEB-DL`, release(version)].filter(Boolean).join('.') + `-${service}.mp4`;
+  return [title, when, quality === 'CAM' ? 'CAM' : `${quality}.WEB-DL`, release(version)].filter(Boolean).join('.') + '.mp4'; // no service: the description names the site
 }
 
 function toStream(t: Title, id: string, l: Link, url: string) {
@@ -90,7 +90,7 @@ function toStream(t: Title, id: string, l: Link, url: string) {
     // no notWebReady: MediaFlow and direct hosting URLs are HTTPS with CORS (savefiles, vidara, vidneo: checked 2026-12-04)
     behaviorHints: {
       bingeGroup: `plstreams-${l.service}-${version}-${l.hosting}`,
-      filename: releaseName(t, l.service, version, quality, id),
+      filename: releaseName(t, version, quality, id),
       indexer: source,
     },
   };

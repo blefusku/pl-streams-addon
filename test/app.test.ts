@@ -193,7 +193,7 @@ test('movie with PL title different from original: playable MediaFlow streams wi
   assert.match(voe.description, /720p/);
   assert.match(voe.description, /zaluknij\.cc · voe\.sx/);
   // torrent-like filename so AIOStreams parses title, year, resolution, language and PL regex
-  assert.equal(voe.behaviorHints.filename, 'Inception.2010.720p.WEB-DL.PL.LEKTOR-zaluknij.mp4');
+  assert.equal(voe.behaviorHints.filename, 'Inception.2010.720p.WEB-DL.PL.LEKTOR.mp4');
   assert.equal(voe.behaviorHints.indexer, 'zaluknij.cc · voe.sx');
   // AIOStreams marks URLs ending in .m3u8 as live, so players get an addon redirect instead; the ISM
   // suffix tells ExoPlayer it is HLS (WuPlay error 3003 without it), and AIOStreams' regex misses it
@@ -233,7 +233,7 @@ test('Polish production (PL title = original) uses version "Polski"', async () =
 test('filename: Napisy has no PL audio token; one title when original equals PL title or folds to nothing', async () => {
   const napisy = (u: URL) => (u.pathname === '/film/incepcja-2010' ? html(fx('zaluknij/movie-incepcja-2010.html').replace(/<td>Lektor<\/td>/g, '<td>Napisy</td>')) : undefined);
   const s = await start(web(napisy), { env: solvedEnv() });
-  assert.equal((await streams(s, 'tt1375666'))[0].behaviorHints.filename, 'Inception.2010.720p.WEB-DL.WERSJA.NAPISY-zaluknij.mp4');
+  assert.equal((await streams(s, 'tt1375666'))[0].behaviorHints.filename, 'Inception.2010.720p.WEB-DL.WERSJA.NAPISY.mp4');
   const s2 = await start(web(), { env: solvedEnv() });
   assert.match(String((await streams(s2, 'tt0127626'))[0].behaviorHints.filename), /^Kiler\.1997\./);
   const kanji = (u: URL) => (u.hostname === 'api.themoviedb.org' ? json(fx('tmdb/find-tt1375666.json').replace(/"Inception"/g, '"インセプション"')) : undefined);
@@ -355,8 +355,8 @@ test('series episode: TMDB → series page (nearest year) → episode page → s
   // episode: voe, doodstream, vidmoly x2 each; vidoza dead, savefiles x2 direct, lulustream skipped
   assert.equal(list.length, 8);
   const voe = list.find((x) => x.description.includes('voe.sx'))!;
-  assert.match(String(voe.behaviorHints.filename), /^The\.Witcher\.S01E01\.720p\.WEB-DL\.PL\.(DUBBING|LEKTOR)-zaluknij\.mp4$/);
-  const tokens = new Set(list.map((x) => String(x.behaviorHints.filename).match(/\.PL\.(\w+)-/)?.[1]));
+  assert.match(String(voe.behaviorHints.filename), /^The\.Witcher\.S01E01\.720p\.WEB-DL\.PL\.(DUBBING|LEKTOR)\.mp4$/);
+  const tokens = new Set(list.map((x) => String(x.behaviorHints.filename).match(/\.PL\.(\w+)\.mp4$/)?.[1]));
   assert.deepEqual([...tokens].sort(), ['DUBBING', 'LEKTOR']);
   const pages = s.calls.filter((c) => c.pathname.startsWith('/serial-online/')).map((c) => c.pathname);
   assert.ok(pages.includes('/serial-online/wiedzmin-the-witcher/16029/odcinek-1'));
@@ -778,9 +778,9 @@ test('vidneo: embed page → HLS master straight from vidneo; AI versions (opted
     'Napisy PL AI · 720p · obejrzyj.to · vidneo.cc',
   ]);
   assert.deepEqual(list.map((x) => x.behaviorHints.filename), [
-    'Inception.2010.1080p.WEB-DL.PL.LEKTOR-obejrzyj.mp4',
-    'Inception.2010.2160p.WEB-DL.PL.LEKTOR.AI-obejrzyj.mp4',
-    'Inception.2010.720p.WEB-DL.WERSJA.NAPISY.AI-obejrzyj.mp4',
+    'Inception.2010.1080p.WEB-DL.PL.LEKTOR.mp4',
+    'Inception.2010.2160p.WEB-DL.PL.LEKTOR.AI.mp4',
+    'Inception.2010.720p.WEB-DL.WERSJA.NAPISY.AI.mp4',
   ]);
   assert.equal((await target(list[0].url)).href, 'https://vidneo.cc/hls/cmwaqpnc40mknqj0i188h0ivi/master.m3u8');
   assert.ok(s.calls.some((c) => c.href === 'https://vidneo.cc/hls/cmwaqpnc40mknqj0i188h0ivi/master.m3u8'), 'playlist probed');
@@ -843,7 +843,7 @@ test('seriale.vip is a default source: KVS mp4 with the quality from the embed l
   assert.match(await page(s.base, '?lang=pl'), /value="serialevip" checked><b>seriale\.vip/);
   const list = await streams(s, 'tt1160419', 'movie', ['serialevip']);
   assert.deepEqual(list.map((x) => x.description), ['Lektor PL · 720p · seriale.vip · fsst.online', 'Lektor PL · SD · seriale.vip · vidara.so']);
-  assert.equal(list[0].behaviorHints.filename, 'Dune.2021.720p.WEB-DL.PL.LEKTOR-serialevip.mp4');
+  assert.equal(list[0].behaviorHints.filename, 'Dune.2021.720p.WEB-DL.PL.LEKTOR.mp4');
   assert.equal(
     (await target(list[0].url)).href,
     'https://www.incvideo1.online/get_file/18/bdeb7ac87b961be5dd2289d33a0d22cb926894fe58/1010000/1010570/1010570_720p.mp4/',
@@ -861,7 +861,7 @@ test('seriale.vip title page quality wins over the KVS label: CAM (opted in) is 
     ['PL Streams\nCAM', 'Lektor PL · CAM · seriale.vip · fsst.online'],
     ['PL Streams\nCAM', 'Lektor PL · CAM · seriale.vip · vidara.so'],
   ]);
-  assert.equal(list[0].behaviorHints.filename, 'Dune.2021.CAM.PL.LEKTOR-serialevip.mp4');
+  assert.equal(list[0].behaviorHints.filename, 'Dune.2021.CAM.PL.LEKTOR.mp4');
   const fhd = await start(web(withPage(fx('serialevip/title-diuna-2021.html').replace('<div>HD</div>', '<div>1080p</div>'))), { env: noMediaflowEnv() });
   assert.deepEqual((await streams(fhd, 'tt1160419', 'movie', ['serialevip'])).map((x) => x.description), [
     'Lektor PL · 1080p · seriale.vip · fsst.online',
@@ -899,8 +899,8 @@ test('obejrzyj /stream: movie and episode give vidneo streams (CAM dropped), AI 
   ]);
   const ep = await streams(s, 'tt5875444:1:1', 'series', ['obejrzyj'], '&ai=1');
   assert.deepEqual(ep.map((x) => x.behaviorHints.filename), [
-    'Slow.Horses.S01E01.1080p.WEB-DL.PL.LEKTOR-obejrzyj.mp4',
-    'Slow.Horses.S01E01.1080p.WEB-DL.PL.LEKTOR.AI-obejrzyj.mp4',
+    'Slow.Horses.S01E01.1080p.WEB-DL.PL.LEKTOR.mp4',
+    'Slow.Horses.S01E01.1080p.WEB-DL.PL.LEKTOR.AI.mp4',
   ]);
 });
 
@@ -913,7 +913,7 @@ test('seriale.vip /stream episode: IMDb id with a bogus TMDB movie result resolv
   };
   const s = await start(web(kvsSeries), { env: noMediaflowEnv() });
   const list = await streams(s, 'tt5834204:1:1', 'series', ['serialevip']);
-  assert.deepEqual(list.map((x) => x.behaviorHints.filename), ['The.Handmaid.s.Tale.S01E01.1080p.WEB-DL.PL.LEKTOR-serialevip.mp4']);
+  assert.deepEqual(list.map((x) => x.behaviorHints.filename), ['The.Handmaid.s.Tale.S01E01.1080p.WEB-DL.PL.LEKTOR.mp4']);
   assert.ok(!s.logs.some((l) => (l as { msg?: string }).msg === 'tmdb: type mismatch'));
 });
 
@@ -933,7 +933,7 @@ test('qualities: 360p, 480p, 2160p pass through; zaluknij words and 4k still map
 
 test('AI marker in the filename for any AI version', async () => {
   const s = await start(web(), { env: noMediaflowEnv(), sources: [source('obejrzyj', async () => [vidneoLink('7urSq3rR2zH', 'Dubbing PL AI', '1080p')])] });
-  assert.deepEqual((await streams(s, 'tt1375666', 'movie', ['obejrzyj'], '&ai=1')).map((x) => x.behaviorHints.filename), ['Inception.2010.1080p.WEB-DL.PL.DUBBING.AI-obejrzyj.mp4']);
+  assert.deepEqual((await streams(s, 'tt1375666', 'movie', ['obejrzyj'], '&ai=1')).map((x) => x.behaviorHints.filename), ['Inception.2010.1080p.WEB-DL.PL.DUBBING.AI.mp4']);
 });
 
 // ---- PLS-14: filman.cc with an account from the config ----
@@ -1009,6 +1009,6 @@ test('filman versions and qualities in stream labels: PL, Napisy_Tansl, Lektor_A
   const cfg = encryptConfig({ sources: ['filman'], hostsOff: [], ai: true }, 'test-secret');
   const list = (await (await fetch(`${s.base}/${cfg}/stream/movie/tt1375666.json`)).json()).streams as { description: string; behaviorHints: Record<string, unknown> }[];
   assert.deepEqual(list.map((x) => x.description), ['PL · 720p · filman.cc · vidara.to', 'Napisy PL (auto) · 1080p · filman.cc · vidara.to', 'Lektor PL AI · 720p · filman.cc · vidara.to']);
-  assert.match(list[1].behaviorHints.filename as string, /1080p\.WEB-DL\.WERSJA\.NAPISY-filman/);
-  assert.match(list[2].behaviorHints.filename as string, /720p\.WEB-DL\.PL\.LEKTOR\.AI-filman/);
+  assert.match(list[1].behaviorHints.filename as string, /1080p\.WEB-DL\.WERSJA\.NAPISY\.mp4$/);
+  assert.match(list[2].behaviorHints.filename as string, /720p\.WEB-DL\.PL\.LEKTOR\.AI\.mp4$/);
 });
