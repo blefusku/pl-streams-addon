@@ -5,4 +5,6 @@ dist/
 !.env.example
 # Filman materials (APK, reverse engineering), kept out of git
 materials/
+# PLS-2 spike scripts and results, local only
+spike/
 .playwright-cli/
