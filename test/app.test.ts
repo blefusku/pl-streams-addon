@@ -903,10 +903,12 @@ test('filman streams: labels with filman.cc and 720p; a dead savefiles link is d
   assert.doesNotMatch(JSON.stringify(s.logs), new RegExp(`${PASSWORD}|wrong-pass-77`));
 });
 
-test('filman versions and qualities in stream labels: PL, Napisy_Tansl, 1080p', async () => {
+test('filman versions and qualities in stream labels: PL, Napisy_Tansl, Lektor_AI, 1080p; CAM dropped', async () => {
   const link = (version: string, quality: string): Link => ({ ...vidaraLink('filman'), version, quality });
-  const s = await start(web(), { env: solvedEnv(), sources: [source('filman', async () => [link('PL', '720p'), { ...link('Napisy_Tansl', '1080p'), embedUrl: 'https://vidara.to/e/abcdefghijklm' }])] });
+  const links = [link('PL', '720p'), { ...link('Napisy_Tansl', '1080p'), embedUrl: 'https://vidara.to/e/abcdefghijklm' }, { ...link('Lektor_AI', '720p'), embedUrl: 'https://vidara.to/e/abcdefghijkl' }, { ...link('Lektor', 'CAM'), embedUrl: 'https://vidara.to/e/camcamcamcam' }];
+  const s = await start(web(), { env: solvedEnv(), sources: [source('filman', async () => links)] });
   const list = (await (await fetch(`${s.base}/${filmanConfig()}/stream/movie/tt1375666.json`)).json()).streams as { description: string; behaviorHints: Record<string, unknown> }[];
-  assert.deepEqual(list.map((x) => x.description), ['PL · 720p · filman.cc · vidara.to', 'Napisy PL (auto) · 1080p · filman.cc · vidara.to']);
+  assert.deepEqual(list.map((x) => x.description), ['PL · 720p · filman.cc · vidara.to', 'Napisy PL (auto) · 1080p · filman.cc · vidara.to', 'Lektor PL AI · 720p · filman.cc · vidara.to']);
   assert.match(list[1].behaviorHints.filename as string, /1080p\.WEB-DL\.WERSJA\.NAPISY-filman/);
+  assert.match(list[2].behaviorHints.filename as string, /720p\.WEB-DL\.PL\.LEKTOR\.AI-filman/);
 });

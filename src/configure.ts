@@ -1,5 +1,6 @@
 import { DIRECT_HOSTS } from './direct.ts';
 import { MEDIAFLOW_HOSTS } from './mediaflow.ts';
+import { SITES } from './source.ts';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -95,11 +96,10 @@ export function configurePage({ lang, url, mediaflow, manifest }: Opts) {
   other.delete('filman_login');
   other.delete('filman_password');
   other.sort();
-  const checked = (s: string) => (!submitted || chosen.includes(s) ? ' checked' : '');
+  // filman needs an account: off until the user picks it
+  const checked = (s: string) => ((!submitted && s !== 'filman') || chosen.includes(s) ? ' checked' : '');
   const sources = [
-    ...[['zaluknij', 'zaluknij.cc'], ['obejrzyj', 'obejrzyj.to'], ['serialevip', 'seriale.vip']].map(([v, n]) => `<label><input type="checkbox" name="sources" value="${v}"${checked(v)}><b>${n}</b><small>${t.films}</small></label>`),
-    // filman needs an account: off until the user picks it
-    `<label><input type="checkbox" name="sources" value="filman"${chosen.includes('filman') ? ' checked' : ''}><b>filman.cc</b><small>${t.films} · ${t.account}</small></label>`,
+    ...Object.entries(SITES).map(([v, n]) => `<label><input type="checkbox" name="sources" value="${v}"${checked(v)}><b>${n}</b><small>${t.films}${v === 'filman' ? ` · ${t.account}` : ''}</small></label>`),
     `<label class="soon"><input type="checkbox" disabled><b>cda.pl</b><small>${t.free} · ${t.soon}</small></label>`,
   ].join('');
   const val = (k: string) => esc(url.searchParams.get(k) ?? '');

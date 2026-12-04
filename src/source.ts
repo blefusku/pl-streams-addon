@@ -3,6 +3,9 @@ import type { Title } from './tmdb.ts';
 /** Hosting name of an embed URL without `www.`; '' for a malformed URL. */
 export const hostOf = (url: string) => (URL.canParse(url) ? new URL(url).hostname.replace(/^www\./, '') : '');
 
+/** Source name → site, in configure page order. */
+export const SITES: Record<string, string> = { zaluknij: 'zaluknij.cc', obejrzyj: 'obejrzyj.to', serialevip: 'seriale.vip', filman: 'filman.cc' };
+
 /** One link to a hosting embed; `service` is the source name. */
 export type Link = { embedUrl: string; hosting: string; version: string; quality: string; service: string };
 

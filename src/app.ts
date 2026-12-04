@@ -6,7 +6,7 @@ import { zaluknij } from './zaluknij.ts';
 import { obejrzyj } from './obejrzyj.ts';
 import { serialevip } from './serialevip.ts';
 import { filman } from './filman.ts';
-import type { Ctx, Link, Query, Source } from './source.ts';
+import { SITES, type Ctx, type Link, type Query, type Source } from './source.ts';
 import { extract, extractorFor, lazyUrl } from './mediaflow.ts';
 import { directFor, type Resolved } from './direct.ts';
 import { configurePage, filmanAccount, hostsOff, pickLang } from './configure.ts';
@@ -54,7 +54,7 @@ const manifest = (base: string) => ({
 
 const PNG = Object.fromEntries(['logo', 'favicon'].map((n) => [`/${n}.png`, readFileSync(new URL(`../static/${n}.png`, import.meta.url))]));
 
-const VERSIONS: Record<string, string> = { Lektor: 'Lektor PL', Polski: 'PL', Dubbing: 'Dubbing PL', Napisy: 'Napisy PL', Napisy_Tansl: 'Napisy PL (auto)' };
+const VERSIONS: Record<string, string> = { Lektor: 'Lektor PL', Polski: 'PL', Dubbing: 'Dubbing PL', Napisy: 'Napisy PL', Napisy_Tansl: 'Napisy PL (auto)', Lektor_AI: 'Lektor PL AI' };
 /** zaluknij words, then obejrzyj values; `NNNp` passes through */
 const QUALITIES: Record<string, string> = { wysoka: '720p', 'średnia': '720p', niska: 'CAM', '4k': '2160p', cam: 'CAM' };
 
@@ -66,7 +66,6 @@ const qualityOf = (l: Link) => {
   const q = l.quality.toLowerCase();
   return QUALITIES[q] ?? (/^\d{3,4}p$/.test(q) ? q : 'SD');
 };
-const SITES: Record<string, string> = { zaluknij: 'zaluknij.cc', obejrzyj: 'obejrzyj.to', serialevip: 'seriale.vip', filman: 'filman.cc' };
 const dots = (s: string) => s.replace(/ł/g, 'l').replace(/Ł/g, 'L').normalize('NFD').replace(/\p{M}/gu, '').replace(/[^A-Za-z0-9]+/g, '.').replace(/^\.|\.$/g, '');
 const pad = (n: string) => n.padStart(2, '0');
 
