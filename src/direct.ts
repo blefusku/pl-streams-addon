@@ -25,4 +25,14 @@ const DIRECT: Record<string, Extractor> = {
     return url;
   },
 };
-export const directFor = (l: { hosting: string }) => DIRECT[l.hosting];
+/** The playlist probe drops deleted files: vidara's API still hands out a URL whose playlist answers 404. */
+const probed =
+  (hosting: string, extractor: Extractor): Extractor =>
+  async (f, embedUrl, signal) => {
+    const url = await extractor(f, embedUrl, signal);
+    const res = await f(url, { headers: { 'user-agent': UA }, signal });
+    await res.body?.cancel();
+    if (!res.ok) throw new Error(`${hosting}: stream ${res.status}`);
+    return url;
+  };
+export const directFor = (l: { hosting: string }) => DIRECT[l.hosting] && probed(l.hosting, DIRECT[l.hosting]);

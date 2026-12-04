@@ -143,6 +143,7 @@ function web(overrides: Route = () => undefined): Route {
       assert.match(JSON.parse(String(init.body)).filecode, /^\w{13}$/);
       return json(fx('direct/vidara-stream-200.json'));
     }
+    if (url.pathname.endsWith('/master.m3u8')) return new Response('#EXTM3U', { status: 200 }); // direct hostings' playlist probe
     if (url.origin === 'http://mediaflow:8888' && url.pathname === '/proxy/stream') {
       assert.equal(h.get('range'), 'bytes=0-0');
       return new Response('x', { status: 206 });
@@ -534,4 +535,12 @@ test('direct hosting error or a page without a stream URL drops the link and log
   const errors = s.logs.filter((l) => (l as { msg?: string }).msg === 'extract failed').map((l) => (l as { error: string }).error);
   assert.ok(errors.some((e) => /savefiles: no sources/.test(e)));
   assert.ok(errors.some((e) => /vidara\.to 404/.test(e)));
+});
+
+test('a direct stream URL that answers 404 (deleted file, API still gives a URL) is dropped', async () => {
+  const dead: Route = (u) => (u.hostname.endsWith('s1q2105.com') ? html('<h1>404 Not Found</h1>', 404) : undefined);
+  const s = await start(web(dead), { env: noMediaflowEnv() });
+  assert.deepEqual((await streams(s, 'tt1160419')).map((x) => x.description.split(' · ').at(-1)), ['savefiles.com']);
+  const errors = s.logs.filter((l) => (l as { msg?: string }).msg === 'extract failed').map((l) => (l as { error: string }).error);
+  assert.ok(errors.some((e) => /vidara\.to: stream 404/.test(e)), errors.join());
 });
