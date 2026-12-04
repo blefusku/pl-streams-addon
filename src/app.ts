@@ -1,10 +1,12 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { decrypt, decryptConfig, encrypt, encryptConfig, SOURCES } from './config.ts';
+import { decrypt, decryptConfig, encrypt, encryptConfig } from './config.ts';
 import { cloudflareClient } from './cloudflare.ts';
 import { findTitle, type Title } from './tmdb.ts';
 import { episodeUrl, findPage, parseLinks, type Link } from './zaluknij.ts';
 import { extract, extractorFor, lazyUrl } from './mediaflow.ts';
 import { directFor } from './direct.ts';
+import { configurePage, pickLang } from './configure.ts';
+import { readFileSync } from 'node:fs';
 
 export type Env = {
   SECRET_KEY: string;
@@ -24,7 +26,7 @@ export type Env = {
 export type Log = (entry: Record<string, unknown>) => void;
 export type Deps = { env: Env; fetch: typeof fetch; log: Log; extractTimeoutMs?: number; /** whole /stream request; AIOStreams gives up at 7 s */ budgetMs?: number };
 
-const MANIFEST = {
+const manifest = (base: string) => ({
   id: 'pl.streams',
   version: '0.1.0',
   name: 'PL Streams',
@@ -33,8 +35,11 @@ const MANIFEST = {
   types: ['movie', 'series'],
   idPrefixes: ['tt'],
   catalogs: [],
+  logo: `${base}/logo.png`,
   behaviorHints: { configurable: true },
-};
+});
+
+const PNG = Object.fromEntries(['logo', 'favicon'].map((n) => [`/${n}.png`, readFileSync(new URL(`../static/${n}.png`, import.meta.url))]));
 
 const VERSIONS: Record<string, string> = { Lektor: 'Lektor PL', Polski: 'PL', Dubbing: 'Dubbing PL', Napisy: 'Napisy PL' };
 const QUALITIES: Record<string, string> = { wysoka: '720p', 'średnia': '720p', niska: 'CAM' };
@@ -90,8 +95,6 @@ function ttlCache() {
     return value;
   };
 }
-
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
 export function createApp(deps: Deps) {
   const { env, log } = deps;
@@ -191,16 +194,13 @@ export function createApp(deps: Deps) {
 
   const ownBase = (req: IncomingMessage) => `${String(req.headers['x-forwarded-proto'] ?? 'http').split(',')[0].trim()}://${req.headers.host}`;
 
-  function configurePage(req: IncomingMessage, url: URL) {
+  const publicBase = (req: IncomingMessage) => env.ADDON_PUBLIC_URL || ownBase(req);
+
+  function configure(req: IncomingMessage, url: URL) {
     const chosen = url.searchParams.getAll('sources');
-    const manifest = chosen.length
-      ? `${ownBase(req)}/${encryptConfig({ sources: chosen }, env.SECRET_KEY)}/manifest.json`
-      : '';
-    const boxes = SOURCES.map((s) => `<label><input type="checkbox" name="sources" value="${s}" checked> ${s}</label>`).join('<br>');
-    return `<!DOCTYPE html><html lang="pl"><meta charset="utf-8"><title>PL Streams</title>
-<h1>PL Streams</h1><form method="get" action="/configure"><input type="hidden" name="submitted" value="1">${boxes}<br><button>Generuj URL</button></form>
-${url.searchParams.has('submitted') && !chosen.length ? '<p>Wybierz co najmniej jedno źródło.</p>' : ''}
-${manifest ? `<p>URL manifestu:</p><p><code>${esc(manifest)}</code></p><p><a href="${esc(manifest.replace(/^https?/, 'stremio'))}">Zainstaluj w Stremio</a></p>` : ''}</html>`;
+    const manifest = chosen.length ? `${ownBase(req)}/${encryptConfig({ sources: chosen }, env.SECRET_KEY)}/manifest.json` : '';
+    const lang = pickLang(url.searchParams.get('lang'), req.headers['accept-language']);
+    return configurePage({ lang, url, mediaflow: Boolean(env.MEDIAFLOW_URL), manifest });
   }
 
   async function route(req: IncomingMessage, res: ServerResponse) {
@@ -210,8 +210,12 @@ ${manifest ? `<p>URL manifestu:</p><p><code>${esc(manifest)}</code></p><p><a hre
       res.end(type === 'application/json' ? JSON.stringify(body) : body);
     };
     if (url.pathname === '/' || url.pathname === '/configure' || /^\/[^/]+\/configure$/.test(url.pathname))
-      return send(200, configurePage(req, url), 'text/html');
-    if (url.pathname === '/manifest.json') return send(200, MANIFEST);
+      return send(200, configure(req, url), 'text/html');
+    if (PNG[url.pathname]) {
+      res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' });
+      return res.end(PNG[url.pathname]);
+    }
+    if (url.pathname === '/manifest.json') return send(200, manifest(publicBase(req)));
     const play = url.pathname.match(/^\/play\/([^/]*?)(?:\.ism\/manifest\(format=m3u8-aapl\))?$/);
     if (play) {
       let target: string;
@@ -227,8 +231,8 @@ ${manifest ? `<p>URL manifestu:</p><p><code>${esc(manifest)}</code></p><p><a hre
     if (!m) return send(404, { error: 'Not found' });
     const cfg = decryptConfig(m[1], env.SECRET_KEY);
     if (!cfg) return send(400, { error: 'Invalid or corrupted config in the URL. Generate a new one at /configure.' });
-    if (m[2] === 'manifest.json') return send(200, MANIFEST);
-    return send(200, { streams: await streams(m[3], decodeURIComponent(m[4]), cfg.sources, env.ADDON_PUBLIC_URL || ownBase(req)) });
+    if (m[2] === 'manifest.json') return send(200, manifest(publicBase(req)));
+    return send(200, { streams: await streams(m[3], decodeURIComponent(m[4]), cfg.sources, publicBase(req)) });
   }
 
   return (req: IncomingMessage, res: ServerResponse) => {

@@ -11,6 +11,7 @@ const EXTRACTORS: Record<string, string> = {
   'vidoza.net': 'Vidoza',
   'streamtape.com': 'Streamtape',
 };
+export const MEDIAFLOW_HOSTS = Object.keys(EXTRACTORS);
 export const extractorFor = (l: Link) => EXTRACTORS[l.hosting];
 
 /** mediaflow-proxy-light names the endpoint instead of returning `mediaflow_proxy_url`. */

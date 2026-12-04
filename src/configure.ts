@@ -1,0 +1,103 @@
+import { DIRECT_HOSTS } from './direct.ts';
+import { MEDIAFLOW_HOSTS } from './mediaflow.ts';
+
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+
+const T = {
+  pl: {
+    other: 'English', steps: ['Źródła', 'Hostingi', 'Instalacja'], s1h: 'Wybierz źródła', s1p: 'Kolejne serwisy pojawią się tutaj, gdy będą gotowe.',
+    pick: 'Wybierz co najmniej jedno źródło.', s2h: 'Hostingi wideo', on: 'MediaFlow dostępny: wszystkie hostingi działają.',
+    off: 'Ten serwer działa bez MediaFlow. Obsługiwane będą tylko hostingi bezpośrednie: ', host: 'Hosting', mode: 'Tryb', status: 'Status',
+    direct: 'bezpośrednio', proxy: 'przez MediaFlow', ok: 'działa', no: 'wymaga MediaFlow', s3h: 'Gotowe', s3p: 'Skopiuj URL albo zainstaluj jednym kliknięciem.',
+    s3none: 'Najpierw wybierz źródła i wygeneruj URL.', copy: 'Kopiuj', stremio: 'Zainstaluj w Stremio', aio: 'Dodaj do AIOStreams',
+    aioHint: 'W AIOStreams dodaj własny addon i wklej skopiowany URL manifestu.', back: 'Wstecz', next: 'Dalej', gen: 'Generuj URL',
+    mfY: 'MediaFlow: tak', mfN: 'MediaFlow: brak', films: 'filmy i seriale', free: 'darmowe filmy', soon: 'wkrótce', url: 'URL manifestu',
+  },
+  en: {
+    other: 'Polski', steps: ['Sources', 'Hostings', 'Install'], s1h: 'Choose sources', s1p: 'New services will show up here when they are ready.',
+    pick: 'Choose at least one source.', s2h: 'Video hostings', on: 'MediaFlow available: every hosting works.',
+    off: 'This server runs without MediaFlow. Only direct hostings will work: ', host: 'Hosting', mode: 'Mode', status: 'Status',
+    direct: 'direct', proxy: 'via MediaFlow', ok: 'works', no: 'needs MediaFlow', s3h: 'Done', s3p: 'Copy the URL or install with one click.',
+    s3none: 'Choose sources and generate the URL first.', copy: 'Copy', stremio: 'Install in Stremio', aio: 'Add to AIOStreams',
+    aioHint: 'In AIOStreams add a custom addon and paste the copied manifest URL.', back: 'Back', next: 'Next', gen: 'Generate URL',
+    mfY: 'MediaFlow: yes', mfN: 'MediaFlow: none', films: 'movies and series', free: 'free movies', soon: 'soon', url: 'Manifest URL',
+  },
+};
+
+export const pickLang = (q: string | null, acceptLanguage = '') => (q === 'pl' || q === 'en' ? q : /^\s*pl/i.test(acceptLanguage) ? 'pl' : 'en');
+
+const CSS = `[hidden]{display:none!important}body{margin:0;background:#F8FAFC;font-family:Inter,system-ui,sans-serif;color:#0F172A}
+a{color:#1D4ED8}button{font:inherit;cursor:pointer}
+main{max-width:800px;margin:0 auto;padding:40px 24px;display:flex;flex-direction:column;gap:28px}
+header,.nav{display:flex;justify-content:space-between;align-items:center;gap:16px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:20px}.right{display:flex;gap:16px;align-items:center}
+.badge,.ok,.no{font-size:13px;font-weight:600;padding:6px 12px;border-radius:999px}.ok,.no{font-size:12px;padding:4px 10px}
+.yes,.ok{background:#DCFCE7;color:#166534}.none,.no{background:#FEF3C7;color:#92400E}
+.lang{min-height:36px;padding:0 12px;border-radius:8px;border:1px solid #CBD5E1;background:#fff;font-weight:600;color:#0F172A;text-decoration:none;display:inline-flex;align-items:center}
+ol{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+ol button{width:100%;min-height:48px;display:flex;align-items:center;gap:10px;padding:0 14px;border-radius:12px;font-weight:600;border:1px solid #E2E8F0;background:#fff;color:#334155}
+ol span{width:24px;height:24px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;font-size:12px;background:#E2E8F0;color:#475569}
+ol .done span{background:#0F172A;color:#fff}ol .cur{background:#0F172A;border-color:#0F172A;color:#fff}ol .cur span{background:#DC143C;color:#fff}
+.card{background:#fff;border:1px solid #E2E8F0;border-radius:20px;padding:32px;display:flex;flex-direction:column;gap:20px}
+section{display:flex;flex-direction:column;gap:20px}h2{margin:0;font-size:26px}p{margin:0;color:#475569}.err{color:#B91C1C}
+.srcs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.srcs label{display:flex;flex-direction:column;gap:6px;padding:16px;border-radius:14px;border:1px solid #DC143C;background:#fff}
+.srcs label.soon{border-color:#E2E8F0;background:#F8FAFC;opacity:.7}.srcs input{width:18px;height:18px;accent-color:#DC143C}
+.srcs b{font-size:16px}.srcs small{font-size:13px;color:#64748B}
+table{width:100%;border-collapse:collapse;font-size:14px}th{text-align:left;color:#64748B;font-weight:600;padding:8px 0}
+td{border-top:1px solid #F1F5F9;padding:10px 0;color:#475569}td:first-child{font-weight:600;color:#0F172A}
+.url{display:flex;gap:8px}.url input{flex:1;min-height:48px;padding:0 14px;border:1px solid #CBD5E1;border-radius:10px;font-family:ui-monospace,monospace;font-size:13px;color:#334155;background:#F8FAFC}
+.btn{min-height:48px;padding:0 20px;border-radius:12px;border:1px solid #CBD5E1;background:#fff;font-weight:600;color:#0F172A}
+.go{border:0;background:#DC143C;color:#fff;padding:0 28px}.inst{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.inst>*{min-height:52px;border-radius:12px;display:flex;align-items:center;justify-content:center;text-align:center;font-weight:600}
+.inst a{background:#0F172A;color:#fff;text-decoration:none}.inst p{border:1px solid #0F172A;color:#0F172A;padding:8px;font-size:13px}`;
+
+// no JS: steps 1 and 2 stay visible with the submit button; JS turns them into a stepper starting at `step`
+const JS = `const ss=[...document.querySelectorAll('section')],bs=[...document.querySelectorAll('ol button')],back=document.getElementById('back'),next=document.getElementById('next');
+let step=+document.body.dataset.step;
+function show(n){step=n;ss.forEach((s,i)=>s.hidden=i+1!==n);bs.forEach((b,i)=>{b.className=i+1===n?'cur':i+1<n?'done':'';b.setAttribute('aria-current',i+1===n?'step':'false')});
+back.hidden=n===1;next.hidden=n===3;next.type=n===2?'submit':'button';next.textContent=n===2?next.dataset.gen:next.dataset.next}
+bs.forEach((b,i)=>b.onclick=()=>show(i+1));back.onclick=()=>show(step-1);next.onclick=(e)=>{if(step===1){e.preventDefault();show(2)}};
+const c=document.getElementById('copy');if(c)c.onclick=()=>navigator.clipboard.writeText(document.getElementById('url').value);
+show(step);`;
+
+type Opts = { lang: 'pl' | 'en'; url: URL; mediaflow: boolean; manifest: string };
+
+export function configurePage({ lang, url, mediaflow, manifest }: Opts) {
+  const t = T[lang];
+  const chosen = url.searchParams.getAll('sources');
+  const submitted = url.searchParams.has('submitted');
+  const step = manifest ? 3 : 1;
+  const other = new URLSearchParams(url.searchParams);
+  other.set('lang', lang === 'pl' ? 'en' : 'pl');
+  other.sort();
+  const checked = (s: string) => (!submitted || chosen.includes(s) ? ' checked' : '');
+  const sources = [
+    `<label><input type="checkbox" name="sources" value="zaluknij"${checked('zaluknij')}><b>zaluknij.cc</b><small>${t.films}</small></label>`,
+    ...[['cda.pl', t.free], ['filman.cc', t.films]].map(([n, d]) => `<label class="soon"><input type="checkbox" disabled><b>${n}</b><small>${d} · ${t.soon}</small></label>`),
+  ].join('');
+  const row = (h: string, direct: boolean) => {
+    const ok = direct || mediaflow;
+    return `<tr><td>${esc(h)}</td><td>${direct ? t.direct : t.proxy}</td><td><span class="${ok ? 'ok' : 'no'}">${ok ? t.ok : t.no}</span></td></tr>`;
+  };
+  const hosts = [...DIRECT_HOSTS.map((h) => row(h, true)), ...MEDIAFLOW_HOSTS.map((h) => row(h, false))].join('');
+  const install = manifest
+    ? `<p>${t.s3p}</p><div class="url"><input id="url" readonly aria-label="${t.url}" value="${esc(manifest)}"><button type="button" id="copy" class="btn">${t.copy}</button></div>
+<div class="inst"><a href="${esc(manifest.replace(/^https?/, 'stremio'))}">${t.stremio}</a><p><span><b>${t.aio}</b><br>${t.aioHint}</span></p></div>`
+    : `<p>${t.s3none}</p>`;
+  return `<!DOCTYPE html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PL Streams</title><link rel="icon" href="/favicon.png"><style>${CSS}</style></head>
+<body data-step="${step}"><main>
+<header><div class="brand"><img src="/logo.png" width="28" height="28" alt="">PL Streams</div>
+<div class="right"><span class="badge ${mediaflow ? 'yes' : 'none'}">${mediaflow ? t.mfY : t.mfN}</span><a class="lang" href="/configure?${esc(String(other))}">${t.other}</a></div></header>
+<ol>${t.steps.map((s, i) => `<li><button type="button"><span>${i + 1}</span>${s}</button></li>`).join('')}</ol>
+<form method="get" action="/configure"><input type="hidden" name="submitted" value="1"><input type="hidden" name="lang" value="${lang}">
+<div class="card">
+<section><h2>${t.s1h}</h2><p>${t.s1p}</p>${submitted && !chosen.length ? `<p class="err">${t.pick}</p>` : ''}<div class="srcs">${sources}</div></section>
+<section><h2>${t.s2h}</h2><p>${mediaflow ? t.on : `${t.off}${DIRECT_HOSTS.join(', ')}.`}</p>
+<table><thead><tr><th>${t.host}</th><th>${t.mode}</th><th>${t.status}</th></tr></thead><tbody>${hosts}</tbody></table></section>
+<section${manifest ? '' : ' hidden'}><h2>${t.s3h}</h2>${install}</section>
+</div>
+<div class="nav"><button type="button" id="back" class="btn" hidden>${t.back}</button><button id="next" class="btn go" data-next="${t.next}" data-gen="${t.gen}">${t.gen}</button></div>
+</form></main><script>${JS}</script></body></html>`;
+}

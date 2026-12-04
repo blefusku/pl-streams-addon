@@ -452,9 +452,9 @@ test('a failed extraction is retried after its short TTL expires', async (t) => 
 
 test('configure with no source checked asks for one', async () => {
   const { base } = await start();
-  const page = await (await fetch(`${base}/configure?submitted=1`)).text();
+  const page = await (await fetch(`${base}/configure?submitted=1&lang=pl`)).text();
   assert.match(page, /Wybierz co najmniej jedno źródło\./);
-  assert.doesNotMatch(await (await fetch(`${base}/configure`)).text(), /Wybierz co najmniej/);
+  assert.doesNotMatch(await (await fetch(`${base}/configure?lang=pl`)).text(), /Wybierz co najmniej/);
 });
 
 test('Byparr non-JSON error is logged with its HTTP status', async () => {
@@ -556,4 +556,51 @@ test('MEDIAFLOW_PUBLIC_URL with a subpath (reverse proxy) keeps the subpath in p
   assert.equal(voe.origin + voe.pathname, 'https://addon.example/mf/proxy/hls/manifest.m3u8');
   const dood = await target(list.find((x) => x.description.includes('doodstream'))!.url);
   assert.equal(dood.origin + dood.pathname, 'https://addon.example/mf/proxy/stream');
+});
+
+// ---- configure UI, logo ----
+
+const page = (base: string, q = '', headers: Record<string, string> = {}) => fetch(`${base}/configure${q}`, { headers }).then((r) => r.text());
+
+test('configure page language: ?lang wins, else Accept-Language', async () => {
+  const { base } = await start();
+  assert.match(await page(base, '', { 'accept-language': 'pl-PL,pl;q=0.9' }), /<html lang="pl"[\s\S]*Wybierz źródła/);
+  assert.match(await page(base, '', { 'accept-language': 'de,en;q=0.5' }), /<html lang="en"[\s\S]*Choose sources/);
+  const en = await page(base, '?lang=en&sources=zaluknij', { 'accept-language': 'pl' });
+  assert.match(en, /<html lang="en"/);
+  assert.match(en, /href="\/configure\?lang=pl&#38;sources=zaluknij"/, 'switch keeps other params');
+  assert.match(en, /Generate URL/);
+});
+
+test('configure page lists hostings from code, with MediaFlow', async () => {
+  const { base } = await start();
+  const html = await page(base, '?lang=en');
+  assert.match(html, /MediaFlow: yes/);
+  assert.match(html, /every hosting works/);
+  assert.match(html, /voe\.sx<\/td><td>via MediaFlow<\/td><td><span class="ok">works/);
+  assert.match(html, /savefiles\.com<\/td><td>direct/);
+  assert.match(html, /filman\.cc[\s\S]*soon/);
+});
+
+test('configure page without MediaFlow: only direct hostings work', async () => {
+  const { MEDIAFLOW_URL, ...noMf } = env();
+  const { base } = await start(undefined, { env: noMf });
+  const html = await page(base, '?lang=en');
+  assert.match(html, /MediaFlow: none/);
+  assert.match(html, /Only direct hostings will work: savefiles\.com, vidara\.to\./);
+  assert.match(html, /voe\.sx<\/td><td>via MediaFlow<\/td><td><span class="no">needs MediaFlow/);
+  assert.match(html, /vidara\.to<\/td><td>direct<\/td><td><span class="ok">works/);
+  assert.match(await page(base, '?lang=pl'), /MediaFlow: brak/);
+});
+
+test('logo is served and manifest.logo is absolute', async () => {
+  const { base } = await start();
+  const res = await fetch(`${base}/logo.png`);
+  assert.equal(res.headers.get('content-type'), 'image/png');
+  assert.match(res.headers.get('cache-control') ?? '', /max-age/);
+  assert.ok((await res.arrayBuffer()).byteLength > 100);
+  assert.equal((await fetch(`${base}/favicon.png`)).status, 200);
+  assert.equal((await (await fetch(`${base}/manifest.json`)).json()).logo, `${base}/logo.png`);
+  const cfg = await configUrl(base);
+  assert.equal((await (await fetch(`${cfg}/manifest.json`)).json()).logo, `${base}/logo.png`);
 });

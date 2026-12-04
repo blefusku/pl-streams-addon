@@ -35,4 +35,5 @@ const probed =
     if (!res.ok) throw new Error(`${hosting}: stream ${res.status}`);
     return url;
   };
+export const DIRECT_HOSTS = Object.keys(DIRECT);
 export const directFor = (l: { hosting: string }) => DIRECT[l.hosting] && probed(l.hosting, DIRECT[l.hosting]);
