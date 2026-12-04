@@ -1329,3 +1329,20 @@ test('bajeczki24.pl cartoon episode: tt…:1:1 → series page by TMDB tv id →
   assert.deepEqual(list.map((x) => x.description), ['PL · 1080p · bajeczki24.pl · byse']);
   assert.ok(s.calls.some((c) => c.href === 'https://bysesukior.com/api/videos/38h0krrff44k/embed/details'));
 });
+
+// ---- PLS-15: vestroiakr.blogspot.com ----
+
+test('vestroiakr: Miasteczko Halloween (1993) → feed search → post → FileMoon link → Byse stream', async () => {
+  const vestroiakrWeb: Route = (u) => {
+    if (u.pathname.endsWith('/find/tt0107688')) return tmdbFind('movie', 9479, 'Miasteczko Halloween', 'The Nightmare Before Christmas', '1993-10-09');
+    if (u.hostname !== 'vestroiakr.blogspot.com') return;
+    if (u.pathname === '/feeds/posts/summary' && u.searchParams.get('q') === 'Miasteczko Halloween') return json(fx('vestroiakr/search-miasteczko-halloween.json'));
+    if (u.pathname === '/feeds/posts/default/175580736475947061') return json(fx('vestroiakr/post-miasteczko-halloween.json'));
+  };
+  const s = await start(web((u, i) => vestroiakrWeb(u, i) ?? byseWeb()(u, i)), { env: noMediaflowEnv(), ...byseSlow });
+  const list = await streams(s, 'tt0107688', 'movie', ['vestroiakr']);
+  assert.deepEqual(list.map((x) => x.description), ['Dubbing PL · SD · vestroiakr.blogspot.com · byse']);
+  assert.equal(list[0].behaviorHints.filename, 'The.Nightmare.Before.Christmas.1993.SD.WEB-DL.PL.DUBBING.mp4');
+  assert.equal((await target(list[0].url)).href, BYSE_STRAIGHT);
+  assert.ok(s.calls.some((c) => c.href === 'https://filemoon.to/api/videos/g8yrxywxv1ah/embed/details'));
+});
