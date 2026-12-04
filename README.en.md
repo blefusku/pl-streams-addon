@@ -43,6 +43,8 @@ sites.
 - It resolves the links to direct stream URLs, with no ads and no intermediate pages.
 - It names streams in a torrent-like format (version, quality), so
   [AIOStreams](https://github.com/Viren070/AIOStreams) filters and sorts them correctly.
+  The quality (720p, 1080p, etc.) comes from the site's own label (if the site gives one), so it
+  does not always match the real video resolution.
 - It has a browser configurator (PL/EN): sites and hostings, CAM and AI versions, time limit. The
   settings go encrypted into the manifest URL, so the server keeps no user accounts.
 

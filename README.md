@@ -43,6 +43,8 @@ z filmami i serialami.
 - Rozwiązuje linki do bezpośrednich adresów streamów, bez reklam i bez stron pośrednich.
 - Opisuje streamy w formacie nazw podobnym do torrentów (wersja, jakość), więc
   [AIOStreams](https://github.com/Viren070/AIOStreams) poprawnie je filtruje i sortuje.
+  Jakość (720p, 1080p itd.) pochodzi z opisu na stronie serwisu (jeśli podaje takie informacje),
+  więc nie zawsze odpowiada rzeczywistej rozdzielczości wideo.
 - Ma konfigurator w przeglądarce (PL/EN): wybór serwisów i hostingów, wersje CAM i AI, limit czasu.
   Ustawienia trafiają zaszyfrowane do URL-a manifestu, więc serwer nie przechowuje kont użytkowników.
 
