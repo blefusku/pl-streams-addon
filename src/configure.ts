@@ -14,6 +14,7 @@ const T = {
     aioHint: 'W AIOStreams dodaj własny addon i wklej skopiowany URL manifestu.', back: 'Wstecz', next: 'Dalej', gen: 'Generuj URL',
     mfY: 'MediaFlow: tak', mfN: 'MediaFlow: brak', films: 'filmy i seriale', free: 'darmowe filmy', soon: 'wkrótce', url: 'URL manifestu',
     account: 'darmowe konto', login: 'Login do filman.cc', pass: 'Hasło', acct: 'Dane konta trafiają zaszyfrowane do URL-a manifestu.', noAcct: 'filman.cc wymaga loginu i hasła.',
+    opts: 'Wersje i jakość', cam: 'nagrania z kina, słaba jakość', ai: 'Wersje AI', aiP: 'lektor, napisy, dubbing generowane przez AI',
   },
   en: {
     other: 'Polski', steps: ['Sources', 'Hostings', 'Install'], s1h: 'Choose sources', s1p: 'New services will show up here when they are ready.',
@@ -24,6 +25,7 @@ const T = {
     aioHint: 'In AIOStreams add a custom addon and paste the copied manifest URL.', back: 'Back', next: 'Next', gen: 'Generate URL',
     mfY: 'MediaFlow: yes', mfN: 'MediaFlow: none', films: 'movies and series', free: 'free movies', soon: 'soon', url: 'Manifest URL',
     account: 'free account', login: 'filman.cc login', pass: 'Password', acct: 'The account goes encrypted into the manifest URL.', noAcct: 'filman.cc needs a login and password.',
+    opts: 'Versions and quality', cam: 'cinema recordings, poor quality', ai: 'AI versions', aiP: 'voice-over, subtitles, dubbing made by AI',
   },
 };
 
@@ -43,7 +45,7 @@ ol button{width:100%;min-height:48px;display:flex;align-items:center;gap:10px;pa
 ol span{width:24px;height:24px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;font-size:12px;background:#E2E8F0;color:#475569}
 ol .done span{background:#0F172A;color:#fff}ol .cur{background:#0F172A;border-color:#0F172A;color:#fff}ol .cur span{background:#DC143C;color:#fff}
 .card{background:#fff;border:1px solid #E2E8F0;border-radius:20px;padding:32px;display:flex;flex-direction:column;gap:20px}
-section{display:flex;flex-direction:column;gap:20px}h2{margin:0;font-size:26px}p{margin:0;color:#475569}.err{color:#B91C1C}
+section{display:flex;flex-direction:column;gap:20px}h2{margin:0;font-size:26px}h3{margin:0;font-size:18px}p{margin:0;color:#475569}.err{color:#B91C1C}
 .srcs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .srcs label{display:flex;flex-direction:column;gap:6px;padding:16px;border-radius:14px;border:1px solid #DC143C;background:#fff}
 .srcs label.soon{border-color:#E2E8F0;background:#F8FAFC;opacity:.7}.srcs input{width:18px;height:18px;accent-color:#DC143C}
@@ -110,6 +112,8 @@ export function configurePage({ lang, url, mediaflow, manifest }: Opts) {
     const box = `<input type="checkbox" name="hosts" value="${esc(h)}"${ok ? (!submitted || on.includes(h) ? ' checked' : '') : ' disabled'} aria-label="${esc(h)}">`;
     return `<tr><td>${box}</td><td>${esc(h)}</td><td>${direct ? t.direct : t.proxy}</td><td><span class="${ok ? 'ok' : 'no'}">${ok ? t.ok : t.no}</span></td></tr>`;
   };
+  // opt-in: unchecked unless the form sent it
+  const opt = (k: string, name: string, info: string) => `<label><input type="checkbox" name="${k}" value="1"${url.searchParams.has(k) ? ' checked' : ''}><b>${name}</b><small>${info}</small></label>`;
   const hosts = [...DIRECT_HOSTS.map((h) => row(h, true)), ...MEDIAFLOW_HOSTS.map((h) => row(h, false))].join('');
   const install = manifest
     ? `<p>${t.s3p}</p><div class="url"><input id="url" readonly aria-label="${t.url}" value="${esc(manifest)}"><button type="button" id="copy" class="btn">${t.copy}</button></div>
@@ -125,7 +129,8 @@ export function configurePage({ lang, url, mediaflow, manifest }: Opts) {
 <div class="card">
 <section><h2>${t.s1h}</h2><p>${t.s1p}</p>${submitted && !chosen.length ? `<p class="err">${t.pick}</p>` : ''}${submitted && chosen.includes('filman') && !filmanAccount(url) ? `<p class="err">${t.noAcct}</p>` : ''}<div class="srcs">${sources}</div>${account}</section>
 <section><h2>${t.s2h}</h2><p>${mediaflow ? t.on : `${t.off}${DIRECT_HOSTS.join(', ')}.`} ${t.s2p}</p>
-<table><thead><tr><th>${t.use}</th><th>${t.host}</th><th>${t.mode}</th><th>${t.status}</th></tr></thead><tbody>${hosts}</tbody></table></section>
+<table><thead><tr><th>${t.use}</th><th>${t.host}</th><th>${t.mode}</th><th>${t.status}</th></tr></thead><tbody>${hosts}</tbody></table>
+<h3>${t.opts}</h3><div class="srcs">${opt('cam', 'CAM', t.cam)}${opt('ai', t.ai, t.aiP)}</div></section>
 <section${manifest ? '' : ' hidden'}><h2>${t.s3h}</h2>${install}</section>
 </div>
 <div class="nav"><button type="button" id="back" class="btn" hidden>${t.back}</button><button id="next" class="btn go" data-next="${t.next}" data-gen="${t.gen}">${t.gen}</button></div>

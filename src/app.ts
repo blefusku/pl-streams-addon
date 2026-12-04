@@ -62,6 +62,7 @@ const QUALITIES: Record<string, string> = { wysoka: '720p', 'średnia': '720p', 
 // AI versions (`… AI`): AI lektor / subtitles / dubbing, marked in the name too
 const RELEASE: Record<string, string> = { 'Lektor PL': 'PL.LEKTOR', PL: 'PL', 'Dubbing PL': 'PL.DUBBING', 'Napisy PL': 'WERSJA.NAPISY', 'Napisy PL (auto)': 'WERSJA.NAPISY' };
 const release = (version: string) => (RELEASE[version.replace(/ AI$/, '')] ?? 'PL') + (version.endsWith(' AI') ? '.AI' : '');
+const versionOf = (l: Link) => VERSIONS[l.version] ?? l.version;
 const qualityOf = (l: Link) => {
   const q = l.quality.toLowerCase();
   return QUALITIES[q] ?? (/^\d{3,4}p$/.test(q) ? q : 'SD');
@@ -78,7 +79,7 @@ function releaseName(t: Title, service: string, version: string, quality: string
 }
 
 function toStream(t: Title, id: string, l: Link, url: string) {
-  const version = VERSIONS[l.version] ?? l.version;
+  const version = versionOf(l);
   const quality = qualityOf(l);
   const source = `${SITES[l.service] ?? l.service} · ${l.hosting}`;
   return {
@@ -155,8 +156,11 @@ export function createApp(deps: Deps) {
     const hint = (url: string) => (new URL(url).pathname.endsWith('.m3u8') ? '.ism/manifest(format=m3u8-aapl)' : '');
     const play = (l: Link, url: string) => toStream(t, id, l, `${base}/play/${encrypt(url, env.SECRET_KEY)}${hint(url)}`);
     const all = [...new Map(links.map((l) => [l.embedUrl, l])).values()];
-    const unique = all.filter((l) => qualityOf(l) !== 'CAM'); // owner: CAM quality is too poor to offer
-    if (unique.length < all.length) ctx.log({ msg: 'CAM links dropped', count: all.length - unique.length });
+    // owner: CAM quality and AI versions are opt-in (configure page)
+    const isCam = (l: Link) => !cfg.cam && qualityOf(l) === 'CAM';
+    const isAi = (l: Link) => !cfg.ai && versionOf(l).endsWith(' AI');
+    const unique = all.filter((l) => !isCam(l) && !isAi(l));
+    if (unique.length < all.length) ctx.log({ msg: 'CAM/AI links dropped', cam: all.filter(isCam).length, ai: all.filter(isAi).length });
     const skipped = unique.filter((l) => !usableLink(l)).map((l) => l.hosting);
     for (const h of skipped) noExtractor.set(h, (noExtractor.get(h) ?? 0) + 1);
     if (skipped.length) ctx.log({ msg: 'no extractor, skipped', hostings: skipped, counts: Object.fromEntries(noExtractor) });
@@ -240,11 +244,12 @@ export function createApp(deps: Deps) {
 
   function configure(req: IncomingMessage, url: URL) {
     const chosen = url.searchParams.getAll('sources');
+    const has = (k: string) => url.searchParams.has(k);
     const off = hostsOff(url, Boolean(env.MEDIAFLOW_URL));
     const filman = chosen.includes('filman') ? filmanAccount(url) : undefined;
     const accounts = filman && { filman };
     const ready = chosen.length && (!chosen.includes('filman') || filman); // filman without an account: the page asks for it
-    const manifest = ready ? `${publicBase(req)}/${encryptConfig({ sources: chosen, hostsOff: off, ...(accounts && { accounts }) }, env.SECRET_KEY)}/manifest.json` : '';
+    const manifest = ready ? `${publicBase(req)}/${encryptConfig({ sources: chosen, hostsOff: off, ...(accounts && { accounts }), ...(has('cam') && { cam: true }), ...(has('ai') && { ai: true }) }, env.SECRET_KEY)}/manifest.json` : '';
     const lang = pickLang(url.searchParams.get('lang'), req.headers['accept-language']);
     return configurePage({ lang, url, mediaflow: Boolean(env.MEDIAFLOW_URL), manifest });
   }

@@ -41,8 +41,9 @@ async function start(route: Route = () => undefined, opts: { env?: Env; extractT
   return { base, calls, logs, get: (path: string) => fetch(base + path) };
 }
 
-async function configUrl(base: string, sources = ['zaluknij']) {
-  const html = await (await fetch(`${base}/configure?${sources.map((s) => `sources=${s}`).join('&')}`)).text();
+/** `extra`: more form fields, e.g. `&cam=1`. */
+async function configUrl(base: string, sources = ['zaluknij'], extra = '') {
+  const html = await (await fetch(`${base}/configure?${sources.map((s) => `sources=${s}`).join('&')}${extra}`)).text();
   const url = html.match(/(http:\/\/[^"<\s]+\/manifest\.json)/)?.[1];
   assert.ok(url, 'configure page shows a manifest URL');
   return url.replace(/\/manifest\.json$/, '').replace(/^http:\/\/[^/]+/, base); // ADDON_PUBLIC_URL may name another host
@@ -167,8 +168,8 @@ function solvedEnv(): Env {
   return e;
 }
 
-async function streams(s: Awaited<ReturnType<typeof start>>, id: string, type = 'movie', sources?: string[]) {
-  const res = await fetch(`${await configUrl(s.base, sources)}/stream/${type}/${id}.json`);
+async function streams(s: Awaited<ReturnType<typeof start>>, id: string, type = 'movie', sources?: string[], extra = '') {
+  const res = await fetch(`${await configUrl(s.base, sources, extra)}/stream/${type}/${id}.json`);
   assert.equal(res.status, 200);
   return (await res.json()).streams as { name: string; description: string; url: string; behaviorHints: Record<string, unknown> }[];
 }
@@ -597,6 +598,22 @@ test('configure page lists hostings from code, with MediaFlow', async () => {
   assert.match(html, /cda\.pl[\s\S]*soon/);
 });
 
+test('configure page: CAM and AI versions unchecked by default, kept checked after submit, in the config', async () => {
+  const { base } = await start();
+  const pl = await page(base, '?lang=pl');
+  assert.match(pl, /Wersje i jakość[\s\S]*<input type="checkbox" name="cam" value="1"><b>CAM<\/b>[\s\S]*<input type="checkbox" name="ai" value="1"><b>Wersje AI<\/b><small>lektor, napisy, dubbing/);
+  assert.match(await page(base, '?lang=en'), /Versions and quality[\s\S]*name="cam" value="1"><b>CAM[\s\S]*name="ai" value="1"><b>AI versions<\/b><small>voice-over, subtitles, dubbing/);
+  const body = new URLSearchParams('submitted=1&lang=en&sources=zaluknij&cam=1&ai=1');
+  const res = await (await fetch(`${base}/configure`, { method: 'POST', body })).text();
+  assert.match(res, /name="cam" value="1" checked>[\s\S]*name="ai" value="1" checked>/);
+  const token = res.match(/http:\/\/[^"<\s]+\/([^/]+)\/manifest\.json/)![1];
+  const cfg = decryptConfig(token, 'test-secret')!;
+  assert.deepEqual([cfg.cam, cfg.ai], [true, true]);
+  body.delete('ai');
+  const camOnly = await (await fetch(`${base}/configure`, { method: 'POST', body })).text();
+  assert.match(camOnly, /name="cam" value="1" checked>[\s\S]*name="ai" value="1">/);
+});
+
 test('configure page without MediaFlow: only direct hostings work', async () => {
   const { MEDIAFLOW_URL, ...noMf } = env();
   const { base } = await start(undefined, { env: noMf });
@@ -708,10 +725,10 @@ test('configure: unchecked hostings go to the config as off; MediaFlow hostings 
 
 const vidneoLink = (code: string, version: string, quality: string): Link => ({ embedUrl: `https://vidneo.cc/e/${code}`, hosting: 'vidneo.cc', version, quality, service: 'obejrzyj' });
 
-test('vidneo: embed page → HLS master straight from vidneo; AI versions marked in description and filename', async () => {
+test('vidneo: embed page → HLS master straight from vidneo; AI versions (opted in) marked in description and filename', async () => {
   const links = [vidneoLink('7urSq3rR2zH', 'Lektor PL', '1080p'), vidneoLink('PkuoiG6jqiv', 'Lektor PL AI', '4k'), vidneoLink('a', 'Napisy PL AI', '720p')];
   const s = await start(web(), { env: noMediaflowEnv(), sources: [source('obejrzyj', async () => links)] });
-  const list = await streams(s, 'tt1375666', 'movie', ['obejrzyj']);
+  const list = await streams(s, 'tt1375666', 'movie', ['obejrzyj'], '&ai=1');
   assert.deepEqual(list.map((x) => x.description), [
     'Lektor PL · 1080p · obejrzyj.to · vidneo.cc',
     'Lektor PL AI · 2160p · obejrzyj.to · vidneo.cc',
@@ -750,7 +767,18 @@ test('CAM links (obejrzyj `cam`, zaluknij `niska`) are dropped before extraction
   const s = await start(web(), { env: noMediaflowEnv(), sources: [source('obejrzyj', async () => links)] });
   assert.deepEqual((await streams(s, 'tt1375666', 'movie', ['obejrzyj'])).map((x) => x.description), ['Lektor PL · 1080p · obejrzyj.to · vidneo.cc']);
   assert.ok(!s.calls.some((c) => c.pathname === '/e/b' || c.hostname === 'vidara.to'), 'no extraction for CAM links');
-  assert.ok(s.logs.some((l) => (l as { msg?: string; count?: number }).msg === 'CAM links dropped' && (l as { count: number }).count === 2));
+  assert.ok(s.logs.some((l) => (l as { msg?: string }).msg === 'CAM/AI links dropped' && (l as { cam?: number }).cam === 2));
+  const opted = await streams(s, 'tt1375666', 'movie', ['obejrzyj'], '&cam=1');
+  assert.deepEqual(opted.map((x) => x.description).sort(), ['Lektor PL · 1080p · obejrzyj.to · vidneo.cc', 'Lektor PL · CAM · zaluknij.cc · vidara.to', 'PL · CAM · obejrzyj.to · vidneo.cc']);
+});
+
+test('AI versions (lektor, subtitles, dubbing) are dropped before extraction unless opted in, logged', async () => {
+  const links = [vidneoLink('ai1', 'Lektor PL AI', '1080p'), vidneoLink('ai2', 'Dubbing PL AI', '1080p'), { ...vidneoLink('ai3', 'Lektor_AI', '1080p'), service: 'zaluknij' }, vidneoLink('7urSq3rR2zH', 'Lektor PL', '1080p')];
+  const s = await start(web(), { env: noMediaflowEnv(), sources: [source('obejrzyj', async () => links)] });
+  assert.deepEqual((await streams(s, 'tt1375666', 'movie', ['obejrzyj'])).map((x) => x.description), ['Lektor PL · 1080p · obejrzyj.to · vidneo.cc']);
+  assert.ok(!s.calls.some((c) => /^\/e\/ai/.test(c.pathname)), 'no extraction for AI versions');
+  assert.ok(s.logs.some((l) => (l as { msg?: string }).msg === 'CAM/AI links dropped' && (l as { ai?: number }).ai === 3));
+  assert.equal((await streams(s, 'tt1375666', 'movie', ['obejrzyj'], '&ai=1')).length, 4);
 });
 
 // ---- PLS-11: seriale.vip, KVS ----
@@ -801,14 +829,14 @@ const obejrzyjMore: Route = (u, init) => {
   if (f) return json(fx(`obejrzyj/${f}.json`));
 };
 
-test('obejrzyj /stream: movie and episode give vidneo streams (CAM dropped), AI version marked', async () => {
+test('obejrzyj /stream: movie and episode give vidneo streams (CAM dropped), AI version marked when opted in', async () => {
   const s = await start(web(obejrzyjMore), { env: noMediaflowEnv() });
-  assert.deepEqual((await streams(s, 'tt33764258', 'movie', ['obejrzyj'])).map((x) => x.description), [
+  assert.deepEqual((await streams(s, 'tt33764258', 'movie', ['obejrzyj'], '&ai=1')).map((x) => x.description), [
     'Lektor PL · 1080p · obejrzyj.to · vidneo.cc',
     'Lektor PL AI · 720p · obejrzyj.to · vidneo.cc',
     'Napisy PL AI · 1080p · obejrzyj.to · vidneo.cc',
   ]);
-  const ep = await streams(s, 'tt5875444:1:1', 'series', ['obejrzyj']);
+  const ep = await streams(s, 'tt5875444:1:1', 'series', ['obejrzyj'], '&ai=1');
   assert.deepEqual(ep.map((x) => x.behaviorHints.filename), [
     'Slow.Horses.S01E01.1080p.WEB-DL.PL.LEKTOR-obejrzyj.mp4',
     'Slow.Horses.S01E01.1080p.WEB-DL.PL.LEKTOR.AI-obejrzyj.mp4',
@@ -844,7 +872,7 @@ test('qualities: 360p, 480p, 2160p pass through; zaluknij words and 4k still map
 
 test('AI marker in the filename for any AI version', async () => {
   const s = await start(web(), { env: noMediaflowEnv(), sources: [source('obejrzyj', async () => [vidneoLink('7urSq3rR2zH', 'Dubbing PL AI', '1080p')])] });
-  assert.deepEqual((await streams(s, 'tt1375666', 'movie', ['obejrzyj'])).map((x) => x.behaviorHints.filename), ['Inception.2010.1080p.WEB-DL.PL.DUBBING.AI-obejrzyj.mp4']);
+  assert.deepEqual((await streams(s, 'tt1375666', 'movie', ['obejrzyj'], '&ai=1')).map((x) => x.behaviorHints.filename), ['Inception.2010.1080p.WEB-DL.PL.DUBBING.AI-obejrzyj.mp4']);
 });
 
 // ---- PLS-14: filman.cc with an account from the config ----
@@ -879,6 +907,16 @@ test('config: accounts are validated; an old config has none', () => {
   assert.deepEqual(decryptConfig(encryptConfig({ sources: ['zaluknij'] } as never, 'k'), 'k')!.accounts, {});
 });
 
+test('config: CAM and AI opt-ins survive the round trip; an old config or a non-boolean has both off', () => {
+  const flags = (cfg: object) => {
+    const c = decryptConfig(encryptConfig(cfg as never, 'k'), 'k')!;
+    return [c.cam, c.ai];
+  };
+  assert.deepEqual(flags({ sources: ['zaluknij'], hostsOff: [], cam: true, ai: true }), [true, true]);
+  assert.deepEqual(flags({ sources: ['zaluknij'] }), [false, false]);
+  assert.deepEqual(flags({ sources: ['zaluknij'], hostsOff: [], cam: 'yes', ai: 1 }), [false, false]);
+});
+
 test('filman without an account in the config: empty list, clear log entry, no filman call', async () => {
   const s = await start(web(), { env: solvedEnv() });
   const res = await fetch(`${s.base}/${filmanConfig()}/stream/movie/tt1375666.json`);
@@ -907,7 +945,8 @@ test('filman versions and qualities in stream labels: PL, Napisy_Tansl, Lektor_A
   const link = (version: string, quality: string): Link => ({ ...vidaraLink('filman'), version, quality });
   const links = [link('PL', '720p'), { ...link('Napisy_Tansl', '1080p'), embedUrl: 'https://vidara.to/e/abcdefghijklm' }, { ...link('Lektor_AI', '720p'), embedUrl: 'https://vidara.to/e/abcdefghijkl' }, { ...link('Lektor', 'CAM'), embedUrl: 'https://vidara.to/e/camcamcamcam' }];
   const s = await start(web(), { env: solvedEnv(), sources: [source('filman', async () => links)] });
-  const list = (await (await fetch(`${s.base}/${filmanConfig()}/stream/movie/tt1375666.json`)).json()).streams as { description: string; behaviorHints: Record<string, unknown> }[];
+  const cfg = encryptConfig({ sources: ['filman'], hostsOff: [], ai: true }, 'test-secret');
+  const list = (await (await fetch(`${s.base}/${cfg}/stream/movie/tt1375666.json`)).json()).streams as { description: string; behaviorHints: Record<string, unknown> }[];
   assert.deepEqual(list.map((x) => x.description), ['PL · 720p · filman.cc · vidara.to', 'Napisy PL (auto) · 1080p · filman.cc · vidara.to', 'Lektor PL AI · 720p · filman.cc · vidara.to']);
   assert.match(list[1].behaviorHints.filename as string, /1080p\.WEB-DL\.WERSJA\.NAPISY-filman/);
   assert.match(list[2].behaviorHints.filename as string, /720p\.WEB-DL\.PL\.LEKTOR\.AI-filman/);
