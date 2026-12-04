@@ -55,3 +55,12 @@ in hoster URLs → `0`. TMDB request URLs below omit `api_key`.
 | `extractor-veev-400.json` | `StreamWish` / `https://veev.to/e/d82vi5gis09b` | HTTP 400, extractor cannot parse the page |
 | `extractor-savefiles-500.json` | `FileLions` / `https://savefiles.com/e/cps65luaieiz` | HTTP 500, `Extraction failed: Error in eval_solver` (hoster behind Cloudflare) |
 | `extractor-auth-403.json` | any, wrong `api_password` | HTTP 403 `{"detail":"Could not validate credentials"}` |
+
+## direct/
+
+Recorded on 2026-12-04 with plain `fetch` (no cookies, desktop Chrome User-Agent). Client IP in the vidara token → `0.0.0.0`.
+
+| File | Request | What it shows |
+|---|---|---|
+| `savefiles-dl-200.html` | `POST https://savefiles.com/dl` form `op=embed&file_code={code}&auto=1&referer=` | player page with `sources: [{file:"…/master.m3u8?…"}]` |
+| `vidara-stream-200.json` | `POST https://vidara.to/api/stream` JSON `{"filecode":"{code}","device":"web","codecs":{}}` | `streaming_url` (HLS master) |

@@ -1,8 +1,9 @@
 import { createServer } from 'node:http';
 import { createApp, type Env } from './app.ts';
 
-const REQUIRED = ['SECRET_KEY', 'TMDB_API_KEY', 'MEDIAFLOW_URL', 'MEDIAFLOW_PASSWORD', 'BYPARR_URL'] as const;
-const missing = REQUIRED.filter((k) => !process.env[k]);
+const REQUIRED = ['SECRET_KEY', 'TMDB_API_KEY', 'BYPARR_URL'] as const;
+const missing: string[] = REQUIRED.filter((k) => !process.env[k]);
+if (process.env.MEDIAFLOW_URL && !process.env.MEDIAFLOW_PASSWORD) missing.push('MEDIAFLOW_PASSWORD');
 if (missing.length) {
   console.error(`Missing env: ${missing.join(', ')}`);
   process.exit(1);

@@ -130,6 +130,19 @@ function web(overrides: Route = () => undefined): Route {
       const f = EXTRACT[url.searchParams.get('host')!];
       return f ? json(fx(`mediaflow/${f}.json`), Number(f.slice(-3))) : json(fx('mediaflow/extractor-savefiles-500.json'), 500);
     }
+    if (url.href === 'https://savefiles.com/dl') {
+      assert.equal(init.method, 'POST');
+      assert.match(h.get('user-agent')!, /Chrome/);
+      const form = new URLSearchParams(String(init.body));
+      assert.equal(form.get('op'), 'embed');
+      assert.match(form.get('file_code')!, /^\w{12}$/);
+      return html(fx('direct/savefiles-dl-200.html'));
+    }
+    if (url.href === 'https://vidara.to/api/stream') {
+      assert.equal(h.get('content-type'), 'application/json');
+      assert.match(JSON.parse(String(init.body)).filecode, /^\w{13}$/);
+      return json(fx('direct/vidara-stream-200.json'));
+    }
     if (url.origin === 'http://mediaflow:8888' && url.pathname === '/proxy/stream') {
       assert.equal(h.get('range'), 'bytes=0-0');
       return new Response('x', { status: 206 });
@@ -159,8 +172,8 @@ async function target(url: string) {
 test('movie with PL title different from original: playable MediaFlow streams with labels', async () => {
   const s = await start(web(), { env: solvedEnv() });
   const list = await streams(s, 'tt1375666');
-  // Incepcja: voe x2 (one row duplicated), doodstream x2, vidmoly; vidoza is dead (404), lulustream skipped
-  assert.equal(list.length, 5);
+  // Incepcja: voe x2 (one row duplicated), doodstream x2, vidmoly, savefiles (direct); vidoza is dead (404), lulustream skipped
+  assert.equal(list.length, 6);
   const voe = list.find((x) => x.description.includes('voe.sx'))!;
   assert.match(voe.name, /PL Streams/);
   assert.match(voe.name, /720p/);
@@ -187,10 +200,10 @@ test('movie with PL title different from original: playable MediaFlow streams wi
 test('hostings without a MediaFlow extractor are skipped and logged, never sent to MediaFlow', async () => {
   const s = await start(web(), { env: solvedEnv() });
   const list = await streams(s, 'tt1375666');
-  assert.ok(!list.some((x) => /savefiles|veev/.test(x.description)));
+  assert.ok(!list.some((x) => /lulustream|veev/.test(x.description)));
   const hosts = s.calls.filter((c) => c.pathname === '/extractor/video').map((c) => c.searchParams.get('d'));
-  assert.ok(!hosts.some((d) => /savefiles|veev/.test(d!)));
-  assert.ok(s.logs.some((l) => JSON.stringify(l).includes('savefiles.com')));
+  assert.ok(!hosts.some((d) => /lulustream|veev/.test(d!)));
+  assert.ok(s.logs.some((l) => JSON.stringify(l).includes('lulustream.com')));
 });
 
 test('Polish production (PL title = original) uses version "Polski"', async () => {
@@ -242,14 +255,14 @@ test('MediaFlow timeout or error on one link does not block the others', async (
       : u.searchParams.get('host') === 'Doodstream' ? json(fx('mediaflow/extractor-savefiles-500.json'), 500) : undefined;
   const s = await start(web(hang), { env: solvedEnv(), extractTimeoutMs: 50 });
   const list = await streams(s, 'tt1375666');
-  assert.deepEqual(list.map((x) => x.description.split(' · ').at(-1)).sort(), ['voe.sx', 'voe.sx']);
+  assert.deepEqual(list.map((x) => x.description.split(' · ').at(-1)).sort(), ['savefiles.com', 'voe.sx', 'voe.sx']);
 });
 
 test('MediaFlow response without a known endpoint skips the link and logs it', async () => {
   const odd: Route = (u) => (u.searchParams.get('host') === 'Doodstream' ? json(JSON.stringify({ destination_url: 'https://x.example/v.mp4', mediaflow_endpoint: 'new_endpoint' })) : undefined);
   const s = await start(web(odd), { env: solvedEnv() });
   const list = await streams(s, 'tt1375666');
-  assert.equal(list.length, 3);
+  assert.equal(list.length, 4);
   assert.ok(s.logs.some((l) => JSON.stringify(l).includes('unknown endpoint new_endpoint')));
 });
 
@@ -284,10 +297,10 @@ test('Cloudflare challenge: empty list now, one background Byparr solve, persist
   assert.ok(s.logs.some((l) => /challenge/i.test(JSON.stringify(l))));
   release();
   await new Promise((r) => setTimeout(r, 20));
-  assert.equal((await streams(s, 'tt1375666')).length, 5);
+  assert.equal((await streams(s, 'tt1375666')).length, 6);
   // a restarted app reuses the persisted cookie without solving again
   const restarted = await start(web(byparr), { env: e });
-  assert.equal((await streams(restarted, 'tt1375666')).length, 5);
+  assert.equal((await streams(restarted, 'tt1375666')).length, 6);
   assert.equal(solves, 1);
 });
 
@@ -301,7 +314,7 @@ test('movie request with only a TV result at TMDB gives an empty list and no zal
 test('unknown release year at TMDB matches by title only and logs it', async () => {
   const noYear = (u: URL) => (u.hostname === 'api.themoviedb.org' ? json(fx('tmdb/find-tt1375666.json').replace(/"release_date":"[^"]*"/, '"release_date":""')) : undefined);
   const s = await start(web(noYear), { env: solvedEnv() });
-  assert.equal((await streams(s, 'tt1375666')).length, 5);
+  assert.equal((await streams(s, 'tt1375666')).length, 6);
   assert.ok(s.logs.some((l) => /year/i.test(JSON.stringify(l))));
 });
 
@@ -323,8 +336,8 @@ test('configure page uses the first x-forwarded-proto value', async () => {
 test('series episode: TMDB → series page (nearest year) → episode page → streams', async () => {
   const s = await start(web(), { env: solvedEnv() });
   const list = await streams(s, 'tt5180504:1:1', 'series');
-  // episode: voe, doodstream, vidmoly x2 each; vidoza dead, savefiles has no extractor, lulustream skipped
-  assert.equal(list.length, 6);
+  // episode: voe, doodstream, vidmoly x2 each; vidoza dead, savefiles x2 direct, lulustream skipped
+  assert.equal(list.length, 8);
   const voe = list.find((x) => x.description.includes('voe.sx'))!;
   assert.match(String(voe.behaviorHints.filename), /^The\.Witcher\.S01E01\.720p\.WEB-DL\.PL\.(DUBBING|LEKTOR)-zaluknij\.mp4$/);
   const tokens = new Set(list.map((x) => String(x.behaviorHints.filename).match(/\.PL\.(\w+)-/)?.[1]));
@@ -344,11 +357,11 @@ test('missing season or episode, or a bad series id, gives an empty list', async
 
 test('second request for the same title makes no TMDB or zaluknij request', async () => {
   const s = await start(web(), { env: solvedEnv() });
-  assert.equal((await streams(s, 'tt1375666')).length, 5);
-  assert.equal((await streams(s, 'tt5180504:1:1', 'series')).length, 6);
+  assert.equal((await streams(s, 'tt1375666')).length, 6);
+  assert.equal((await streams(s, 'tt5180504:1:1', 'series')).length, 8);
   const before = s.calls.length;
-  assert.equal((await streams(s, 'tt1375666')).length, 5);
-  assert.equal((await streams(s, 'tt5180504:1:1', 'series')).length, 6);
+  assert.equal((await streams(s, 'tt1375666')).length, 6);
+  assert.equal((await streams(s, 'tt5180504:1:1', 'series')).length, 8);
   const again = s.calls.slice(before);
   assert.ok(!again.some((c) => c.hostname === 'api.themoviedb.org' || c.hostname === 'zaluknij.cc'));
   assert.ok(!again.some((c) => c.pathname === '/extractor/video'), 'extraction results cached too');
@@ -370,7 +383,7 @@ test('each /stream request logs stage timings', async () => {
   await streams(s, 'tt1375666');
   const t = s.logs.find((l) => (l as { msg?: string }).msg === 'stream') as { ms: Record<string, number>; id: string; streams: number };
   assert.equal(t.id, 'tt1375666');
-  assert.equal(t.streams, 5);
+  assert.equal(t.streams, 6);
   for (const k of ['tmdb', 'search', 'links', 'extract']) assert.equal(typeof t.ms[k], 'number', k);
 });
 
@@ -379,13 +392,13 @@ test('hostings without an extractor are logged with an occurrence counter', asyn
   await streams(s, 'tt1375666');
   await streams(s, 'tt5180504:1:1', 'series');
   const last = s.logs.filter((l) => (l as { msg?: string }).msg === 'no extractor, skipped').at(-1) as { counts: Record<string, number> };
-  assert.equal(last.counts['savefiles.com'], 3); // 1 on the movie page + 2 on the episode page
+  assert.equal(last.counts['lulustream.com'], 3); // 1 on the movie page + 2 on the episode page
 });
 
 test('lazy mode: MediaFlow redirect URLs, no extraction inside /stream', async () => {
   const s = await start(web(), { env: { ...solvedEnv(), EXTRACT_MODE: 'lazy' } });
   const list = await streams(s, 'tt1375666');
-  assert.equal(list.length, 6, 'every link with an extractor, unchecked (voe x2, dood x2, vidmoly, vidoza)');
+  assert.equal(list.length, 7, 'every MediaFlow link unchecked (voe x2, dood x2, vidmoly, vidoza) + savefiles resolved directly');
   assert.ok(!s.calls.some((c) => c.pathname === '/extractor/video'));
   const u = await target(list.find((x) => x.description.includes('vidoza'))!.url);
   assert.equal(u.origin + u.pathname, 'https://mf.example/extractor/video');
@@ -467,7 +480,7 @@ test('a /proxy/stream link whose first byte does not come is dropped', async () 
   const s = await start(web(dead), { env: solvedEnv() });
   const list = await streams(s, 'tt1375666');
   assert.ok(!list.some((x) => x.description.includes('doodstream')));
-  assert.equal(list.length, 3);
+  assert.equal(list.length, 4);
   const probe = s.calls.find((c) => c.pathname === '/proxy/stream')!;
   assert.equal(probe.origin, 'http://mediaflow:8888', 'probe goes to the internal MediaFlow URL');
 });
@@ -475,4 +488,50 @@ test('a /proxy/stream link whose first byte does not come is dropped', async () 
 test('a /proxy/stream link whose probe answers 403 is dropped', async () => {
   const s = await start(web((u) => (u.pathname === '/proxy/stream' ? new Response('', { status: 403 }) : undefined)), { env: solvedEnv() });
   assert.ok(!(await streams(s, 'tt1375666')).some((x) => x.description.includes('doodstream')));
+});
+
+// ---- direct hostings (PLS-6) ----
+
+function noMediaflowEnv(): Env {
+  const { MEDIAFLOW_URL, MEDIAFLOW_PUBLIC_URL, MEDIAFLOW_PASSWORD, ...rest } = solvedEnv();
+  return rest;
+}
+
+test('without MediaFlow: only direct hostings, played straight from the hosting, no MediaFlow call', async () => {
+  const s = await start(web(), { env: noMediaflowEnv() });
+  const list = await streams(s, 'tt1160419'); // Diuna 2021: savefiles + vidara
+  assert.deepEqual(list.map((x) => x.description.split(' · ').at(-1)).sort(), ['savefiles.com', 'vidara.to']);
+  assert.ok(!s.calls.some((c) => c.hostname === 'mediaflow'));
+  const sf = await target(list.find((x) => x.description.includes('savefiles'))!.url);
+  assert.match(sf.href, /^https:\/\/s4\.savefiles\.com\/hls2\/.+\/master\.m3u8\?t=/);
+  const vd = await target(list.find((x) => x.description.includes('vidara'))!.url);
+  assert.match(vd.pathname, /\/master\.m3u8$/);
+  const skipped = s.logs.find((l) => (l as { msg?: string }).msg === 'no extractor, skipped') as { hostings: string[] };
+  assert.ok(skipped.hostings.includes('voe.sx'), 'MediaFlow hostings count as skipped without MediaFlow');
+});
+
+test('without MediaFlow, lazy mode still resolves direct links in /stream', async () => {
+  const s = await start(web(), { env: { ...noMediaflowEnv(), EXTRACT_MODE: 'lazy' } });
+  const list = await streams(s, 'tt1375666');
+  assert.equal(list.length, 1);
+  assert.equal((await target(list[0].url)).hostname, 's4.savefiles.com');
+});
+
+test('with MediaFlow: direct and MediaFlow links side by side', async () => {
+  const s = await start(web(), { env: solvedEnv() });
+  const list = await streams(s, 'tt1160419');
+  const hosts = list.map((x) => x.description.split(' · ').at(-1));
+  for (const h of ['savefiles.com', 'vidara.to', 'voe.sx', 'vidmoly.net']) assert.ok(hosts.includes(h), h);
+  const sent = s.calls.filter((c) => c.pathname === '/extractor/video').map((c) => c.searchParams.get('d'));
+  assert.ok(!sent.some((d) => /savefiles|vidara/.test(d!)), 'direct hostings never go to MediaFlow');
+});
+
+test('direct hosting error or a page without a stream URL drops the link and logs it', async () => {
+  const broken: Route = (u) =>
+    u.hostname === 'savefiles.com' ? html('<html>File was deleted</html>') : u.hostname === 'vidara.to' ? json('{"error":"x"}', 404) : undefined;
+  const s = await start(web(broken), { env: noMediaflowEnv() });
+  assert.deepEqual(await streams(s, 'tt1160419'), []);
+  const errors = s.logs.filter((l) => (l as { msg?: string }).msg === 'extract failed').map((l) => (l as { error: string }).error);
+  assert.ok(errors.some((e) => /savefiles: no sources/.test(e)));
+  assert.ok(errors.some((e) => /vidara\.to 404/.test(e)));
 });

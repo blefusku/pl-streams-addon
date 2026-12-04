@@ -1,0 +1,28 @@
+/** Hostings whose stream URL plays from any IP with no headers: resolved here, no MediaFlow (PLS-6). */
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36';
+
+type Extractor = (f: typeof fetch, embedUrl: string, signal?: AbortSignal) => Promise<string>;
+const code = (embedUrl: string) => new URL(embedUrl).pathname.split('/').filter(Boolean).pop()!;
+
+async function post(f: typeof fetch, url: string, type: string, body: string, signal?: AbortSignal) {
+  const res = await f(url, { method: 'POST', headers: { 'content-type': type, 'user-agent': UA }, body, signal });
+  if (!res.ok) throw new Error(`${new URL(url).hostname} ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  return res;
+}
+
+const DIRECT: Record<string, Extractor> = {
+  'savefiles.com': async (f, embedUrl, signal) => {
+    const body = new URLSearchParams({ op: 'embed', file_code: code(embedUrl), auto: '1', referer: '' });
+    const html = await (await post(f, 'https://savefiles.com/dl', 'application/x-www-form-urlencoded', String(body), signal)).text();
+    const url = html.match(/sources:\s*\[\{file:"([^"]+)"/)?.[1];
+    if (!url) throw new Error('savefiles: no sources in the player page');
+    return url;
+  },
+  'vidara.to': async (f, embedUrl, signal) => {
+    const body = JSON.stringify({ filecode: code(embedUrl), device: 'web', codecs: {} });
+    const url = (await (await post(f, 'https://vidara.to/api/stream', 'application/json', body, signal)).json()).streaming_url;
+    if (!url) throw new Error('vidara: no streaming_url');
+    return url;
+  },
+};
+export const directFor = (l: { hosting: string }) => DIRECT[l.hosting];

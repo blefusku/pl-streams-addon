@@ -1,0 +1,13 @@
+# Override: adds MediaFlow for the hostings without a direct extractor. Run from /root/plstreams:
+#   docker compose -f deploy/compose.yml -f deploy/compose.mediaflow.yml --env-file .env up -d --build
+# .env: MEDIAFLOW_PASSWORD, MEDIAFLOW_PUBLIC_URL (LAN address of MediaFlow), optional EXTRACT_MODE.
+services:
+  addon:
+    environment:
+      MEDIAFLOW_URL: http://mediaflow:8888
+  mediaflow:
+    image: ghcr.io/mhdzumair/mediaflow-proxy-light@sha256:44e10959417a2de569a998af28bd59ac14ab34225795de8326f60699717fbb5b
+    restart: unless-stopped
+    ports: ["${LAN_IP}:8889:8888"]
+    environment:
+      APP__AUTH__API_PASSWORD: ${MEDIAFLOW_PASSWORD}

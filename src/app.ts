@@ -4,17 +4,19 @@ import { cloudflareClient } from './cloudflare.ts';
 import { findTitle, type Title } from './tmdb.ts';
 import { episodeUrl, findPage, parseLinks, type Link } from './zaluknij.ts';
 import { extract, extractorFor, lazyUrl } from './mediaflow.ts';
+import { directFor } from './direct.ts';
 
 export type Env = {
   SECRET_KEY: string;
   TMDB_API_KEY: string;
-  MEDIAFLOW_URL: string;
+  /** Unset: no MediaFlow, direct hostings only. */
+  MEDIAFLOW_URL?: string;
   /** Base URL players use to reach MediaFlow; defaults to MEDIAFLOW_URL. */
   MEDIAFLOW_PUBLIC_URL?: string;
-  MEDIAFLOW_PASSWORD: string;
+  MEDIAFLOW_PASSWORD?: string;
   BYPARR_URL: string;
   DATA_DIR: string;
-  /** `lazy`: stream URLs point at MediaFlow `/extractor/video?redirect_stream=true`, no extraction in `/stream`. */
+  /** `lazy`: MediaFlow stream URLs point at MediaFlow `/extractor/video?redirect_stream=true`, no extraction in `/stream`. */
   EXTRACT_MODE?: string;
   /** Base URL players use to reach this addon (for `/play/` redirects); defaults to the request's own host. */
   ADDON_PUBLIC_URL?: string;
@@ -26,7 +28,7 @@ const MANIFEST = {
   id: 'pl.streams',
   version: '0.1.0',
   name: 'PL Streams',
-  description: 'Streams from Polish sites (zaluknij.cc) through MediaFlow Proxy',
+  description: 'Streams from Polish sites (zaluknij.cc) (direct hostings, optionally more through MediaFlow Proxy)',
   resources: ['stream'],
   types: ['movie', 'series'],
   idPrefixes: ['tt'],
@@ -60,7 +62,7 @@ function toStream(t: Title, id: string, l: Link, url: string) {
     name: `PL Streams\n${quality}`,
     description: [version, quality, source].join(' · '),
     url,
-    // no notWebReady: MediaFlow URLs are HTTPS with CORS
+    // no notWebReady: MediaFlow and direct hosting URLs are HTTPS
     behaviorHints: {
       bingeGroup: `plstreams-${l.service}-${version}-${l.hosting}`,
       filename: releaseName(t, l.service, version, quality, id),
@@ -96,14 +98,18 @@ export function createApp(deps: Deps) {
   const zget = cloudflareClient({ fetch: deps.fetch, byparrUrl: env.BYPARR_URL, dataDir: env.DATA_DIR, log, siteUrl: 'https://zaluknij.cc/' });
   const mf = {
     fetch: deps.fetch,
-    url: env.MEDIAFLOW_URL,
-    publicUrl: env.MEDIAFLOW_PUBLIC_URL || env.MEDIAFLOW_URL,
-    password: env.MEDIAFLOW_PASSWORD,
+    url: env.MEDIAFLOW_URL ?? '',
+    publicUrl: env.MEDIAFLOW_PUBLIC_URL || env.MEDIAFLOW_URL || '',
+    password: env.MEDIAFLOW_PASSWORD ?? '',
     timeoutMs: deps.extractTimeoutMs ?? 3000,
   };
 
   const cached = ttlCache();
   const noExtractor = new Map<string, number>();
+  /** Direct wins over MediaFlow; MediaFlow only when configured. */
+  const usableLink = (l: Link) => Boolean(directFor(l) || (env.MEDIAFLOW_URL && extractorFor(l)));
+  const resolve = (l: Link, signal: AbortSignal) =>
+    directFor(l)?.(deps.fetch, l.embedUrl, AbortSignal.any([signal, AbortSignal.timeout(mf.timeoutMs)])) ?? extract(mf, l, signal);
   const orEmpty = (long: number) => (v: unknown) => (v && (!Array.isArray(v) || v.length) ? long : TTL.empty);
 
   async function titleStreams(id: string, type: string, ms: Record<string, number>, signal: AbortSignal, base: string) {
@@ -127,7 +133,7 @@ export function createApp(deps: Deps) {
       return { ...found, title };
     });
     if (!page) return [];
-    // AIOStreams marks URLs ending in .m3u8 as live (no seeking): hand out an addon redirect, MediaFlow URL encrypted
+    // AIOStreams marks URLs ending in .m3u8 as live (no seeking): hand out an addon redirect, stream URL encrypted
     const play = (l: Link, url: string) => toStream(page.title, id, l, `${base}/play/${encrypt(url, env.SECRET_KEY)}`);
     const fresh = page.html; // series page HTML when the search just fetched it; used once,
     delete page.html; // then dropped so the 30-day cache keeps the URL only
@@ -146,16 +152,16 @@ export function createApp(deps: Deps) {
       return links;
     });
     const unique = [...new Map(links.map((l) => [l.embedUrl, l])).values()];
-    const skipped = unique.filter((l) => !extractorFor(l)).map((l) => l.hosting);
+    const skipped = unique.filter((l) => !usableLink(l)).map((l) => l.hosting);
     for (const h of skipped) noExtractor.set(h, (noExtractor.get(h) ?? 0) + 1);
     if (skipped.length) log({ msg: 'no extractor, skipped', id, hostings: skipped, counts: Object.fromEntries(noExtractor) });
-    const usable = unique.filter(extractorFor);
-    if (env.EXTRACT_MODE === 'lazy') return usable.map((l) => play(l, lazyUrl(mf, l)));
+    const usable = unique.filter(usableLink);
+    const lazy = env.EXTRACT_MODE === 'lazy'; // MediaFlow links only; direct links are always resolved here
     const urls = await time('extract', () =>
       Promise.all(
         usable.map((l) =>
-          cached(`extract:${l.embedUrl}`, (u) => (u ? TTL.extract : TTL.failed), () =>
-            extract(mf, l, signal).catch((e) => (log({ msg: 'extract failed', id, hosting: l.hosting, error: String(e) }), '')),
+          lazy && !directFor(l) ? lazyUrl(mf, l) : cached(`extract:${l.embedUrl}`, (u) => (u ? TTL.extract : TTL.failed), () =>
+            resolve(l, signal).catch((e) => (log({ msg: 'extract failed', id, hosting: l.hosting, error: String(e) }), '')),
           ),
         ),
       ),
