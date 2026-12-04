@@ -64,3 +64,27 @@ Recorded on 2026-12-04 with plain `fetch` (no cookies, desktop Chrome User-Agent
 |---|---|---|
 | `savefiles-dl-200.html` | `POST https://savefiles.com/dl` form `op=embed&file_code={code}&auto=1&referer=` | player page with `sources: [{file:"…/master.m3u8?…"}]` |
 | `vidara-stream-200.json` | `POST https://vidara.to/api/stream` JSON `{"filecode":"{code}","device":"web","codecs":{}}` | `streaming_url` (HLS master) |
+
+## filman/
+
+Recorded on 2026-12-04 from a Mac (home IP) with curl, User-Agent `Kodi/21.0`, logged in with a free test account
+(cookie `BKD_REMEMBER`). Scrubbed: the login → `testuser`, the account id in episode URLs → `0`, `_csrf` and
+`csrf-token` values → `CSRF`, Cloudflare `__CF$cv$params` → `{}`; the user comments block is cut out of title pages
+(`<!-- comments removed -->`). No cookie values are stored. `/link/token` and tmp-url.pro need no cookie.
+
+| File | Request | What it shows |
+|---|---|---|
+| `login-form.html` | `GET https://filman.cc/logowanie` | login form with hidden `_csrf`, reCAPTCHA (skipped for TV UAs); sets `PHPSESSID` |
+| `login-wrong-password.html` | `POST /logowanie` with a wrong password | HTTP 200, the form again with `alert-danger` „Podałeś nieprawidłowe lub nieaktywne dane”. Right password: `302 /` with `Set-Cookie: BKD_REMEMBER=…` (30 days); without the `submit` field the form comes back with no error |
+| `search-incepcja.html` | `GET /search?phrase=Incepcja` | one movie tile `/m/paM9ZmVlDC1OxNnhHoPUzYIiQ`, `data-title="Incepcja / Inception"`, `.film_year` 2010; no series |
+| `search-diuna.html` | `GET /search?phrase=Diuna` | same name, different years: `Diuna / Dune` 1984 and 2021, series `Diuna / Frank Herbert's Dune` (2000) |
+| `search-wiedzmin.html` | `GET /search?phrase=Wied%C5%BAmin` | series `/s/1643/wiedzmin-the-witcher` (2019; series tiles have `data-title`, no `title`) and Witcher-named movies |
+| `movie-incepcja.html` | `GET /m/paM9ZmVlDC1OxNnhHoPUzYIiQ` | `td.link-to-video` rows: voe.sx, vidmoly.me, doodstream.com, luluvdo.com, savefiles.com (Lektor 720p); a premium row without link id |
+| `movie-kiler.html` | `GET /m/JdComV78NNobbQgPFSEa` | Polish movie (tt0127626), version `PL` |
+| `movie-half-magic.html` | `GET /m/ileXDskN7gO8arSH6w4McmPWj` | version `Napisy_Tansl` (voe.sx 720p) |
+| `series-wiedzmin-the-witcher.html` | `GET /s/1643/wiedzmin-the-witcher` | `Sezon N` lists with `[sNNeNN]` links `/e/{serial}/{id}/{slug}/{account id}` |
+| `episode-wiedzmin-the-witcher-s01e01.html` | `GET /e/wiedzmin-the-witcher/30494/poczatek-konca` | 18 rows: Lektor, Napisy, Dubbing; vidara.to, streamtape.com, bysezoxexe.com among them |
+| `token-6863338.json` | `GET /link/token?link_id=6863338` with `X-Requested-With: XMLHttpRequest` | `{"ok":true,"url":base64("https://embed.tmp-url.pro/{id}/{exp}/{hmac}/")}` |
+| `token-404.json` | `GET /link/token?link_id=1` | HTTP 404 `{"ok":false,"error":"Link nie istnieje"}` |
+| `embed-6863338.html` | the tmp-url.pro URL from the token | `_e`, `_a`, `_b`, `_c`: `atob(_e)` XOR `_a+_b+_c` = `https://voe.sx/e/s7qividxwlwf` |
+| `embed-6861715.html`, `embed-6863332.html`, `embed-6861711.html` | same for the other Incepcja links | `vidmoly.biz/embed-…`, `myvidplay.com/e/…` (doodstream), `savefiles.com/e/…` |

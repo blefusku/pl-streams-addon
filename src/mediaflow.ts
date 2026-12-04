@@ -12,7 +12,7 @@ const EXTRACTORS: Record<string, string> = {
   'streamtape.com': 'Streamtape',
 };
 export const MEDIAFLOW_HOSTS = Object.keys(EXTRACTORS);
-export const extractorFor = (l: Link) => EXTRACTORS[l.hosting];
+export const extractorFor = (l: Pick<Link, 'hosting'>) => EXTRACTORS[l.hosting];
 
 /** mediaflow-proxy-light names the endpoint instead of returning `mediaflow_proxy_url`. */
 const ENDPOINTS: Record<string, string> = { hls_manifest_proxy: '/proxy/hls/manifest.m3u8', proxy_stream_endpoint: '/proxy/stream' };

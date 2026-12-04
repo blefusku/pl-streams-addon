@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createApp, type Env } from '../src/app.ts';
-import { encryptConfig } from '../src/config.ts';
+import { decryptConfig, encryptConfig } from '../src/config.ts';
+import { filmanWeb, PASSWORD } from './filman-web.ts';
 import type { Link, Source } from '../src/source.ts';
 
 const fx = (p: string) => readFileSync(new URL(`./fixtures/${p}`, import.meta.url), 'utf8');
@@ -586,7 +587,7 @@ test('configure page lists hostings from code, with MediaFlow', async () => {
   assert.match(html, /every hosting works/);
   assert.match(html, /voe\.sx<\/td><td>via MediaFlow<\/td><td><span class="ok">works/);
   assert.match(html, /savefiles\.com<\/td><td>direct/);
-  assert.match(html, /filman\.cc[\s\S]*soon/);
+  assert.match(html, /cda\.pl[\s\S]*soon/);
 });
 
 test('configure page without MediaFlow: only direct hostings work', async () => {
@@ -694,4 +695,64 @@ test('configure: unchecked hostings go to the config as off; MediaFlow hostings 
   const noMfHtml = await page(bare.base, '?lang=pl');
   assert.match(noMfHtml, /value="voe\.sx" disabled/);
   assert.match(noMfHtml, /Odznacz/);
+});
+
+// ---- PLS-14: filman.cc with an account from the config ----
+
+const filmanConfig = (accounts?: Record<string, unknown>) => encryptConfig({ sources: ['filman'], hostsOff: [], ...(accounts && { accounts }) } as never, 'test-secret');
+
+test('configure: filman.cc with login and password fields shown only when checked; POST keeps the password out of URLs', async () => {
+  const s = await start(web(), { env: solvedEnv() });
+  for (const [lang, login, pass] of [['en', 'filman.cc login', 'Password'], ['pl', 'Login do filman.cc', 'Hasło']]) {
+    const html = await page(s.base, `?lang=${lang}`);
+    assert.match(html, /<form method="post"/);
+    assert.match(html, /<input type="checkbox" name="sources" value="filman">/, 'off by default');
+    assert.match(html, new RegExp(`${login}<input name="filman_login"`));
+    assert.match(html, new RegExp(`${pass}<input type="password" name="filman_password"`));
+    assert.match(html, /form:has\(input\[value="filman"\]:checked\) \.acct\{display:grid\}/);
+  }
+  const body = new URLSearchParams({ submitted: '1', lang: 'en', sources: 'filman', filman_login: 'testuser', filman_password: PASSWORD });
+  const res = await (await fetch(`${s.base}/configure`, { method: 'POST', body })).text();
+  assert.match(res, /value="filman" checked/);
+  assert.doesNotMatch(res.match(/<a class="lang"[^>]*>/)![0], /filman_|testuser/, 'the language link carries no credentials');
+  const token = res.match(/http:\/\/[^"<\s]+\/([^/]+)\/manifest\.json/)![1];
+  assert.deepEqual(decryptConfig(token, 'test-secret')!.accounts, { filman: { login: 'testuser', password: PASSWORD } });
+});
+
+test('config: accounts are validated; an old config has none', () => {
+  const bad = encryptConfig({ sources: ['filman'], hostsOff: [], accounts: { filman: { login: 'x' }, other: 'y', ok: { login: 'a', password: 'b', extra: 1 } } } as never, 'k');
+  assert.deepEqual(decryptConfig(bad, 'k')!.accounts, { ok: { login: 'a', password: 'b' } });
+  assert.deepEqual(decryptConfig(encryptConfig({ sources: ['zaluknij'] } as never, 'k'), 'k')!.accounts, {});
+});
+
+test('filman without an account in the config: empty list, clear log entry, no filman call', async () => {
+  const s = await start(web(), { env: solvedEnv() });
+  const res = await fetch(`${s.base}/${filmanConfig()}/stream/movie/tt1375666.json`);
+  assert.deepEqual((await res.json()).streams, []);
+  assert.ok(s.logs.some((l) => (l as { source?: string; msg?: string }).source === 'filman' && /no login and password/.test((l as { msg: string }).msg)));
+  assert.ok(!s.calls.some((c) => c.hostname === 'filman.cc'));
+});
+
+test('filman streams: labels with filman.cc and 720p; a dead savefiles link is dropped by the probe; the password never reaches the logs', async () => {
+  const fw = filmanWeb();
+  const expired: Route = (u) => (u.href === 'https://savefiles.com/dl' ? html('<html>File is expired</html>') : undefined);
+  const s = await start(web((u, init) => expired(u, init) ?? fw.route(u, init)), { env: solvedEnv() });
+  const res = await fetch(`${s.base}/${filmanConfig({ filman: { login: 'testuser', password: PASSWORD } })}/stream/movie/tt1375666.json`);
+  assert.equal(res.status, 200);
+  const list = (await res.json()).streams as { description: string }[];
+  assert.deepEqual(list.map((x) => x.description), ['Lektor PL · 720p · filman.cc · voe.sx', 'Lektor PL · 720p · filman.cc · vidmoly.me', 'Lektor PL · 720p · filman.cc · doodstream.com']);
+  assert.ok(!fw.state.tokens.includes('6861714'), 'luluvdo has no extractor: no token asked');
+  assert.ok(s.logs.some((l) => /savefiles: no sources/.test(String((l as { error?: string }).error))));
+  const wrong = await fetch(`${s.base}/${filmanConfig({ filman: { login: 'testuser', password: 'wrong-pass-77' } })}/stream/movie/tt1375666.json`);
+  assert.deepEqual((await wrong.json()).streams, []);
+  assert.ok(s.logs.some((l) => (l as { msg?: string }).msg === 'filman: login failed'));
+  assert.doesNotMatch(JSON.stringify(s.logs), new RegExp(`${PASSWORD}|wrong-pass-77`));
+});
+
+test('filman versions and qualities in stream labels: PL, Napisy_Tansl, 1080p', async () => {
+  const link = (version: string, quality: string): Link => ({ ...vidaraLink('filman'), version, quality });
+  const s = await start(web(), { env: solvedEnv(), sources: [source('filman', async () => [link('PL', '720p'), { ...link('Napisy_Tansl', '1080p'), embedUrl: 'https://vidara.to/e/abcdefghijklm' }])] });
+  const list = await streams(s, 'tt1375666', 'movie', ['filman']);
+  assert.deepEqual(list.map((x) => x.description), ['PL · 720p · filman.cc · vidara.to', 'Napisy PL (auto) · 1080p · filman.cc · vidara.to']);
+  assert.match(list[1].behaviorHints.filename as string, /1080p\.WEB-DL\.WERSJA\.NAPISY-filman/);
 });

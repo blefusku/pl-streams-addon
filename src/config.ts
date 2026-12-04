@@ -1,7 +1,8 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
+import type { Account } from './source.ts';
 
-/** `hostsOff` lists disabled hostings, so a hosting added later is on in old URLs too. */
-export type Config = { sources: string[]; hostsOff: string[] };
+/** `hostsOff` lists disabled hostings, so a hosting added later is on in old URLs too. `accounts`: source name → login. */
+export type Config = { sources: string[]; hostsOff: string[]; accounts?: Record<string, Account> };
 
 const key = (secret: string) => createHash('sha256').update(secret).digest();
 
@@ -28,7 +29,11 @@ export function decryptConfig(token: string, secret: string): Config | null {
   try {
     const cfg = JSON.parse(decrypt(token, secret));
     const strings = (a: unknown) => (Array.isArray(a) ? a.filter((s) => typeof s === 'string') : []);
-    return Array.isArray(cfg?.sources) ? { sources: strings(cfg.sources), hostsOff: strings(cfg.hostsOff) } : null;
+    const filled = (s: unknown) => typeof s === 'string' && s !== '';
+    const accounts = Object.fromEntries(
+      Object.entries<Partial<Account>>(cfg?.accounts ?? {}).flatMap(([k, a]) => (filled(a?.login) && filled(a?.password) ? [[k, { login: a.login!, password: a.password! }]] : [])),
+    );
+    return Array.isArray(cfg?.sources) ? { sources: strings(cfg.sources), hostsOff: strings(cfg.hostsOff), accounts } : null;
   } catch {
     return null;
   }

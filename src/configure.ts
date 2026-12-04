@@ -12,6 +12,7 @@ const T = {
     s3none: 'Najpierw wybierz źródła i wygeneruj URL.', copy: 'Kopiuj', stremio: 'Zainstaluj w Stremio', aio: 'Dodaj do AIOStreams',
     aioHint: 'W AIOStreams dodaj własny addon i wklej skopiowany URL manifestu.', back: 'Wstecz', next: 'Dalej', gen: 'Generuj URL',
     mfY: 'MediaFlow: tak', mfN: 'MediaFlow: brak', films: 'filmy i seriale', free: 'darmowe filmy', soon: 'wkrótce', url: 'URL manifestu',
+    account: 'darmowe konto', login: 'Login do filman.cc', pass: 'Hasło', acct: 'Dane konta trafiają zaszyfrowane do URL-a manifestu.',
   },
   en: {
     other: 'Polski', steps: ['Sources', 'Hostings', 'Install'], s1h: 'Choose sources', s1p: 'New services will show up here when they are ready.',
@@ -21,6 +22,7 @@ const T = {
     s3none: 'Choose sources and generate the URL first.', copy: 'Copy', stremio: 'Install in Stremio', aio: 'Add to AIOStreams',
     aioHint: 'In AIOStreams add a custom addon and paste the copied manifest URL.', back: 'Back', next: 'Next', gen: 'Generate URL',
     mfY: 'MediaFlow: yes', mfN: 'MediaFlow: none', films: 'movies and series', free: 'free movies', soon: 'soon', url: 'Manifest URL',
+    account: 'free account', login: 'filman.cc login', pass: 'Password', acct: 'The account goes encrypted into the manifest URL.',
   },
 };
 
@@ -45,6 +47,9 @@ section{display:flex;flex-direction:column;gap:20px}h2{margin:0;font-size:26px}p
 .srcs label{display:flex;flex-direction:column;gap:6px;padding:16px;border-radius:14px;border:1px solid #DC143C;background:#fff}
 .srcs label.soon{border-color:#E2E8F0;background:#F8FAFC;opacity:.7}.srcs input{width:18px;height:18px;accent-color:#DC143C}
 .srcs b{font-size:16px}.srcs small{font-size:13px;color:#64748B}
+.acct{display:none;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}form:has(input[value="filman"]:checked) .acct{display:grid}
+.acct label{display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:600}.acct p{grid-column:1/-1;font-size:13px}
+.acct input{min-height:44px;padding:0 12px;border:1px solid #CBD5E1;border-radius:10px;font:inherit}
 table{width:100%;border-collapse:collapse;font-size:14px}th{text-align:left;color:#64748B;font-weight:600;padding:8px 0}
 td{border-top:1px solid #F1F5F9;padding:10px 0;color:#475569}td:nth-child(2){font-weight:600;color:#0F172A}
 td input{width:18px;height:18px;accent-color:#DC143C}tr:has(td input:enabled){cursor:pointer}tr:has(td input:enabled):hover td{background:#F8FAFC}
@@ -81,12 +86,19 @@ export function configurePage({ lang, url, mediaflow, manifest }: Opts) {
   const step = manifest ? 3 : 1;
   const other = new URLSearchParams(url.searchParams);
   other.set('lang', lang === 'pl' ? 'en' : 'pl');
+  other.delete('filman_login');
+  other.delete('filman_password');
   other.sort();
   const checked = (s: string) => (!submitted || chosen.includes(s) ? ' checked' : '');
   const sources = [
     `<label><input type="checkbox" name="sources" value="zaluknij"${checked('zaluknij')}><b>zaluknij.cc</b><small>${t.films}</small></label>`,
-    ...[['cda.pl', t.free], ['filman.cc', t.films]].map(([n, d]) => `<label class="soon"><input type="checkbox" disabled><b>${n}</b><small>${d} · ${t.soon}</small></label>`),
+    // filman needs an account: off until the user picks it
+    `<label><input type="checkbox" name="sources" value="filman"${chosen.includes('filman') ? ' checked' : ''}><b>filman.cc</b><small>${t.films} · ${t.account}</small></label>`,
+    `<label class="soon"><input type="checkbox" disabled><b>cda.pl</b><small>${t.free} · ${t.soon}</small></label>`,
   ].join('');
+  const val = (k: string) => esc(url.searchParams.get(k) ?? '');
+  const account = `<div class="acct"><label>${t.login}<input name="filman_login" autocomplete="username" value="${val('filman_login')}"></label>
+<label>${t.pass}<input type="password" name="filman_password" autocomplete="current-password" value="${val('filman_password')}"></label><p>${t.acct}</p></div>`;
   const row = (h: string, direct: boolean) => {
     const ok = usable(mediaflow).includes(h);
     const box = `<input type="checkbox" name="hosts" value="${esc(h)}"${ok ? (!submitted || on.includes(h) ? ' checked' : '') : ' disabled'} aria-label="${esc(h)}">`;
@@ -103,9 +115,9 @@ export function configurePage({ lang, url, mediaflow, manifest }: Opts) {
 <header><div class="brand"><img src="/logo.png" width="28" height="28" alt="">PL Streams</div>
 <div class="right"><span class="badge ${mediaflow ? 'yes' : 'none'}">${mediaflow ? t.mfY : t.mfN}</span><a class="lang" href="/configure?${esc(String(other))}">${t.other}</a></div></header>
 <ol>${t.steps.map((s, i) => `<li><button type="button"><span>${i + 1}</span>${s}</button></li>`).join('')}</ol>
-<form method="get" action="/configure"><input type="hidden" name="submitted" value="1"><input type="hidden" name="lang" value="${lang}">
+<form method="post" action="/configure"><input type="hidden" name="submitted" value="1"><input type="hidden" name="lang" value="${lang}">
 <div class="card">
-<section><h2>${t.s1h}</h2><p>${t.s1p}</p>${submitted && !chosen.length ? `<p class="err">${t.pick}</p>` : ''}<div class="srcs">${sources}</div></section>
+<section><h2>${t.s1h}</h2><p>${t.s1p}</p>${submitted && !chosen.length ? `<p class="err">${t.pick}</p>` : ''}<div class="srcs">${sources}</div>${account}</section>
 <section><h2>${t.s2h}</h2><p>${mediaflow ? t.on : `${t.off}${DIRECT_HOSTS.join(', ')}.`} ${t.s2p}</p>
 <table><thead><tr><th>${t.use}</th><th>${t.host}</th><th>${t.mode}</th><th>${t.status}</th></tr></thead><tbody>${hosts}</tbody></table></section>
 <section${manifest ? '' : ' hidden'}><h2>${t.s3h}</h2>${install}</section>

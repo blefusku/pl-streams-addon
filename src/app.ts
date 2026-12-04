@@ -3,6 +3,7 @@ import { decrypt, decryptConfig, encrypt, encryptConfig, type Config } from './c
 import { cloudflareClient } from './cloudflare.ts';
 import { findTitle, type Title } from './tmdb.ts';
 import { zaluknij } from './zaluknij.ts';
+import { filman } from './filman.ts';
 import type { Ctx, Link, Query, Source } from './source.ts';
 import { extract, extractorFor, lazyUrl } from './mediaflow.ts';
 import { directFor } from './direct.ts';
@@ -40,7 +41,7 @@ const manifest = (base: string) => ({
   id: 'pl.streams',
   version: '0.1.0',
   name: 'PL Streams',
-  description: 'Streams from Polish sites (zaluknij.cc): direct hostings, more with MediaFlow Proxy',
+  description: 'Streams from Polish sites (zaluknij.cc, filman.cc): direct hostings, more with MediaFlow Proxy',
   resources: ['stream'],
   types: ['movie', 'series'],
   idPrefixes: ['tt'],
@@ -51,12 +52,12 @@ const manifest = (base: string) => ({
 
 const PNG = Object.fromEntries(['logo', 'favicon'].map((n) => [`/${n}.png`, readFileSync(new URL(`../static/${n}.png`, import.meta.url))]));
 
-const VERSIONS: Record<string, string> = { Lektor: 'Lektor PL', Polski: 'PL', Dubbing: 'Dubbing PL', Napisy: 'Napisy PL' };
+const VERSIONS: Record<string, string> = { Lektor: 'Lektor PL', Polski: 'PL', Dubbing: 'Dubbing PL', Napisy: 'Napisy PL', Napisy_Tansl: 'Napisy PL (auto)' };
 const QUALITIES: Record<string, string> = { wysoka: '720p', 'średnia': '720p', niska: 'CAM' };
 
 // Napisy: no PL token (AIOStreams would read Polish audio); WERSJA keeps the owner's PL regex (pol2) matching
-const RELEASE: Record<string, string> = { 'Lektor PL': 'PL.LEKTOR', PL: 'PL', 'Dubbing PL': 'PL.DUBBING', 'Napisy PL': 'WERSJA.NAPISY' };
-const SITES: Record<string, string> = { zaluknij: 'zaluknij.cc' };
+const RELEASE: Record<string, string> = { 'Lektor PL': 'PL.LEKTOR', PL: 'PL', 'Dubbing PL': 'PL.DUBBING', 'Napisy PL': 'WERSJA.NAPISY', 'Napisy PL (auto)': 'WERSJA.NAPISY' };
+const SITES: Record<string, string> = { zaluknij: 'zaluknij.cc', filman: 'filman.cc' };
 const dots = (s: string) => s.replace(/ł/g, 'l').replace(/Ł/g, 'L').normalize('NFD').replace(/\p{M}/gu, '').replace(/[^A-Za-z0-9]+/g, '.').replace(/^\.|\.$/g, '');
 const pad = (n: string) => n.padStart(2, '0');
 
@@ -71,7 +72,7 @@ function releaseName(t: Title, service: string, version: string, quality: string
 
 function toStream(t: Title, id: string, l: Link, url: string) {
   const version = VERSIONS[l.version] ?? l.version;
-  const quality = QUALITIES[l.quality.toLowerCase()] ?? 'SD';
+  const quality = QUALITIES[l.quality.toLowerCase()] ?? (/^\d{3,4}p$/.test(l.quality) ? l.quality : 'SD'); // filman: 720p, 1080p
   const source = `${SITES[l.service] ?? l.service} · ${l.hosting}`;
   return {
     name: `PL Streams\n${quality}`,
@@ -84,6 +85,12 @@ function toStream(t: Title, id: string, l: Link, url: string) {
       indexer: source,
     },
   };
+}
+
+async function formBody(req: IncomingMessage) {
+  let body = '';
+  for await (const chunk of req) if ((body += chunk).length > 10_000) break; // a form is a few hundred bytes
+  return body;
 }
 
 const MIN = 60_000;
@@ -110,6 +117,7 @@ export function createApp(deps: Deps) {
   const { env, log } = deps;
   const sources = deps.sources ?? [
     zaluknij(cloudflareClient({ fetch: deps.fetch, byparrUrl: env.BYPARR_URL, dataDir: env.DATA_DIR, log, siteUrl: 'https://zaluknij.cc/' })),
+    filman({ fetch: deps.fetch, dataDir: env.DATA_DIR, secret: env.SECRET_KEY }),
   ];
   const mf = {
     fetch: deps.fetch,
@@ -122,7 +130,7 @@ export function createApp(deps: Deps) {
   const cached = ttlCache();
   const noExtractor = new Map<string, number>();
   /** Direct wins over MediaFlow; MediaFlow only when configured. */
-  const usableLink = (l: Link) => Boolean(directFor(l) || (env.MEDIAFLOW_URL && extractorFor(l)));
+  const usableLink = (l: Pick<Link, 'hosting'>) => Boolean(directFor(l) || (env.MEDIAFLOW_URL && extractorFor(l)));
   const resolve = (l: Link, signal: AbortSignal) =>
     directFor(l)?.(deps.fetch, l.embedUrl, AbortSignal.any([signal, AbortSignal.timeout(mf.timeoutMs)])) ?? extract(mf, l, signal);
   const orEmpty = (long: number) => (v: unknown) => (v && (!Array.isArray(v) || v.length) ? long : TTL.empty);
@@ -199,6 +207,8 @@ export function createApp(deps: Deps) {
           time,
           log: (e) => log({ source: s.name, id, ...e }),
           cached: (key, ttl, fn) => cached(`${s.name}:${key}`, orEmpty(TTL[ttl]), fn),
+          account: cfg.accounts?.[s.name],
+          usable: (hosting) => usableLink({ hosting }),
         };
         return Promise.race([sourceStreams(s, q, id, cfg, ctx, base), deadline]).catch((e) => (ctx.log({ msg: 'source failed', error: String(e) }), []));
       }),
@@ -215,7 +225,9 @@ export function createApp(deps: Deps) {
   function configure(req: IncomingMessage, url: URL) {
     const chosen = url.searchParams.getAll('sources');
     const off = hostsOff(url, Boolean(env.MEDIAFLOW_URL));
-    const manifest = chosen.length ? `${publicBase(req)}/${encryptConfig({ sources: chosen, hostsOff: off }, env.SECRET_KEY)}/manifest.json` : '';
+    const [login, password] = [url.searchParams.get('filman_login')?.trim(), url.searchParams.get('filman_password')];
+    const accounts = chosen.includes('filman') && login && password ? { filman: { login, password } } : undefined;
+    const manifest = chosen.length ? `${publicBase(req)}/${encryptConfig({ sources: chosen, hostsOff: off, ...(accounts && { accounts }) }, env.SECRET_KEY)}/manifest.json` : '';
     const lang = pickLang(url.searchParams.get('lang'), req.headers['accept-language']);
     return configurePage({ lang, url, mediaflow: Boolean(env.MEDIAFLOW_URL), manifest });
   }
@@ -227,8 +239,10 @@ export function createApp(deps: Deps) {
       res.writeHead(status, { 'content-type': `${type}; charset=utf-8`, 'access-control-allow-origin': '*', ...(type === 'text/html' && { vary: 'Accept-Language' }) });
       res.end(type === 'application/json' ? JSON.stringify(body) : body);
     };
-    if (url.pathname === '/' || url.pathname === '/configure' || /^\/[^/]+\/configure$/.test(url.pathname))
+    if (url.pathname === '/' || url.pathname === '/configure' || /^\/[^/]+\/configure$/.test(url.pathname)) {
+      if (req.method === 'POST') url.search = await formBody(req); // POST: the filman password stays out of URLs and proxy logs
       return send(200, configure(req, url), 'text/html');
+    }
     if (PNG[url.pathname]) {
       res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' });
       return res.end(PNG[url.pathname]);

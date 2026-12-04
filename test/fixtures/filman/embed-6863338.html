@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Odtwarzacz</title>
+    <style>
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+        html, body { width: 100%; height: 100%; background: #000; overflow: hidden; }
+
+        #pl {
+            position: fixed; inset: 0;
+            width: 100vw; height: 100vh;
+            border: none; display: block;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.4s ease;
+        }
+
+        #loader {
+            position: fixed; inset: 0;
+            background: #000;
+            display: none;
+            flex-direction: column;
+            align-items: center; justify-content: center;
+            gap: 20px; z-index: 10;
+            transition: opacity 0.4s ease;
+        }
+
+        .spinner-wrap { position: relative; width: 64px; height: 64px; }
+
+        .spinner {
+            position: absolute; inset: 0;
+            border: 3px solid rgba(255,255,255,0.08);
+            border-top-color: #1a90d9;
+            border-radius: 50%;
+            animation: spin 0.9s linear infinite;
+        }
+
+        .spinner-favicon {
+            position: absolute; top: 50%; left: 50%;
+            transform: translate(-50%,-50%);
+            width: 28px; height: 28px;
+            border-radius: 6px; object-fit: contain;
+        }
+
+        .loader-txt {
+            font-family: Arial, sans-serif;
+            font-size: 13px; letter-spacing: 0.6px;
+            background: linear-gradient(
+                90deg,
+                rgba(255,255,255,0.25) 0%,
+                rgba(255,255,255,0.25) 30%,
+                #1a90d9 50%,
+                rgba(255,255,255,0.25) 70%,
+                rgba(255,255,255,0.25) 100%
+            );
+            background-size: 200% 100%;
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            animation: wave-text 2s ease-in-out infinite;
+        }
+
+        @keyframes spin      { to { transform: rotate(360deg); } }
+        @keyframes wave-text { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
+
+        /* ===== WARN OVERLAY ===== */
+        #warn-overlay {
+            position: fixed; inset: 0; z-index: 100;
+            background: rgba(0,0,0,0.92);
+            display: flex; align-items: center; justify-content: center;
+            padding: 20px;
+            transition: opacity 0.28s ease, transform 0.28s ease;
+        }
+
+        #warn-box {
+            background: #111;
+            border: 1px solid rgba(255,255,255,0.1);
+            border-top: 2px solid #1a90d9;
+            border-radius: 14px;
+            padding: 28px 26px 22px;
+            max-width: 400px; width: 100%;
+            display: flex; flex-direction: column; gap: 14px;
+            box-shadow: 0 24px 64px rgba(0,0,0,0.7);
+            animation: warnIn 0.32s cubic-bezier(.16,1,.3,1);
+        }
+
+        @keyframes warnIn {
+            from { opacity: 0; transform: scale(0.94) translateY(12px); }
+            to   { opacity: 1; transform: scale(1)    translateY(0); }
+        }
+
+        .warn-icon  { font-size: 38px; text-align: center; line-height: 1; }
+
+        .warn-title {
+            font-family: Arial, sans-serif;
+            font-size: 15px; font-weight: 700;
+            color: #fff; text-align: center;
+        }
+
+        .warn-body {
+            font-family: Arial, sans-serif;
+            font-size: 13px; line-height: 1.7;
+            color: rgba(255,255,255,0.55);
+            text-align: center;
+        }
+        .warn-body strong { color: rgba(255,255,255,0.88); }
+
+        .warn-badge {
+            display: flex; align-items: center; justify-content: center; gap: 8px;
+            background: rgba(255,255,255,0.04);
+            border: 1px solid rgba(255,255,255,0.08);
+            border-radius: 8px; padding: 8px 14px;
+            font-family: Arial, sans-serif;
+            font-size: 12px; color: rgba(255,255,255,0.45);
+        }
+        .warn-badge img { width: 16px; height: 16px; border-radius: 3px; }
+
+        .warn-btns { display: flex; gap: 10px; }
+        .warn-btns button {
+            flex: 1; padding: 12px 10px;
+            border-radius: 9px; border: none;
+            font-family: Arial, sans-serif;
+            font-size: 13px; font-weight: 600;
+            cursor: pointer; transition: all 0.2s ease;
+        }
+
+        .btn-ok {
+            background: #1a90d9; color: #000;
+            opacity: 0.4; cursor: not-allowed;
+            transition: opacity 0.4s ease, filter 0.2s ease, transform 0.2s ease;
+        }
+        .btn-ok.ready        { opacity: 1; cursor: pointer; }
+        .btn-ok.ready:hover  { filter: brightness(1.12); transform: translateY(-1px); }
+        .btn-ok.ready:active { filter: brightness(0.95); transform: translateY(0); }
+
+        .btn-cancel {
+            background: rgba(255,255,255,0.06);
+            color: rgba(255,255,255,0.45);
+            border: 1px solid rgba(255,255,255,0.1) !important;
+        }
+        .btn-cancel:hover { background: rgba(255,255,255,0.1); color: rgba(255,255,255,0.75); }
+
+        .warn-note {
+            font-family: Arial, sans-serif;
+            font-size: 11px; color: rgba(255,255,255,0.22);
+            text-align: center;
+        }
+
+        .hp-btn {
+            position: absolute;
+            width: 1px; height: 1px;
+            opacity: 0; pointer-events: auto;
+            top: -9999px; left: -9999px;
+            border: none; background: none;
+        }
+
+        /* ===== CAT BYE ===== */
+        #cat-overlay {
+            position: fixed; inset: 0; z-index: 200;
+            background: #000;
+            display: none;
+            flex-direction: column;
+            align-items: center; justify-content: center;
+            gap: 16px;
+        }
+        #cat-box {
+            display: flex; flex-direction: column;
+            align-items: center; gap: 12px;
+            animation: warnIn 0.35s cubic-bezier(.16,1,.3,1);
+        }
+        #cat-txt {
+            font-family: Arial, sans-serif;
+            font-size: 15px; color: rgba(255,255,255,0.5);
+            text-align: center;
+            animation: fadeInUp 0.5s ease 0.2s both;
+        }
+        @keyframes fadeInUp {
+            from { opacity: 0; transform: translateY(8px); }
+            to   { opacity: 1; transform: translateY(0); }
+        }
+    </style>
+</head>
+<body>
+
+<!-- HONEYPOT -->
+<button id="3be35c10205e" class="hp-btn" tabindex="-1" aria-hidden="true"></button>
+
+<!-- WARN OVERLAY -->
+<div id="warn-overlay">
+    <div id="warn-box">
+        <div class="warn-icon">⚠️</div>
+        <div class="warn-title">Uwaga — zewnętrzny odtwarzacz</div>
+        <p class="warn-body">
+            Ten odtwarzacz pochodzi z zewnętrznego serwisu i może zawierać
+            <strong>agresywne reklamy</strong> lub treści dla dorosłych.<br><br>
+            Zalecamy używanie przeglądarki z blokerem reklam,
+            np.&nbsp;<strong>uBlock&nbsp;Origin</strong>.
+        </p>
+        <div class="warn-badge">
+            <img src="https://www.google.com/s2/favicons?sz=64&amp;domain=voe.sx" alt="" onerror="this.style.display='none'">
+            <span>voe.sx</span>
+        </div>
+        <div class="warn-btns">
+            <button id="f1fe8e4cb237" class="btn-cancel">✕&nbsp;Anuluj</button>
+            <button id="c64f57cd6bf3" class="btn-ok" data-5c2c61b6="1" disabled>
+                Rozumiem, przejdź dalej&nbsp;→
+            </button>
+        </div>
+        <p class="warn-note">Wybór zostanie zapamiętany dla tego odtwarzacza</p>
+    </div>
+</div>
+
+<!-- CAT BYE -->
+<div id="cat-overlay">
+    <div id="cat-box">
+        <div class="tenor-gif-embed"
+             data-postid="22820275"
+             data-share-method="host"
+             data-aspect-ratio="1"
+             data-width="220px">
+            <a href="https://tenor.com/view/door-hide-close-bye-cat-gif-22820275">Door Hide GIF</a>
+        </div>
+        <script type="text/javascript" async src="https://tenor.com/embed.js"></script>
+        <p id="cat-txt">No to pa! 👋</p>
+    </div>
+</div>
+
+<!-- LOADER -->
+<div id="loader">
+    <div class="spinner-wrap">
+        <div class="spinner"></div>
+        <img class="spinner-favicon"
+             src="https://www.google.com/s2/favicons?sz=64&amp;domain=voe.sx"
+             alt=""
+             onerror="this.style.display='none'">
+    </div>
+    <span class="loader-txt">Ładowanie odtwarzacza…</span>
+</div>
+
+<!--
+    POPRAWKI vs poprzednia wersja:
+    1. Brak Blob URL — Firefox i Tizen blokowały blob:// z meta refresh (opaque origin)
+    2. localStorage in-memory fallback — Firefox prywatny / Tizen rzuca SecurityError
+    3. X-Frame-Options usunięty z headerów — blokował Tizen TV, CSP frame-ancestors wystarczy
+    4. sandbox + allow na iframe — wymagane przez Firefox/Edge dla autoplay i fullscreen
+-->
+<iframe id="pl"
+        frameborder="0"
+        scrolling="no"
+        allowfullscreen
+        allow="autoplay; fullscreen *; picture-in-picture *; encrypted-media *">
+</iframe>
+
+<script>
+(function () {
+
+    document.addEventListener('contextmenu', function(e) { e.preventDefault(); });
+    document.addEventListener('keydown', function(e) {
+        if (e.key === 'F12' ||
+            (e.ctrlKey && e.shiftKey && ['I','i','J','j','C','c'].indexOf(e.key) !== -1) ||
+            (e.ctrlKey && ['u','U','s','S'].indexOf(e.key) !== -1)) {
+            e.preventDefault(); return false;
+        }
+    });
+
+    // in-memory fallback — Firefox prywatny / Tizen / sandboxowany iframe rzuca SecurityError na localStorage
+    var _mem = {};
+    var _store = {
+        getItem: function(k) {
+            try { return window.localStorage.getItem(k); } catch(e) { return _mem[k] !== undefined ? _mem[k] : null; }
+        },
+        setItem: function(k, v) {
+            try { window.localStorage.setItem(k, v); } catch(e) { _mem[k] = v; }
+        }
+    };
+
+    var _e  = 'CRJEQEsCHRhGXQAXQx0XBk4VB0FRTltTSEUJTlY=';
+    var _a  = 'af008';
+    var _b  = '82702e';
+    var _c  = '90e8c';
+
+    function _xd(enc, key) {
+        var raw = atob(enc), out = '';
+        for (var i = 0; i < raw.length; i++)
+            out += String.fromCharCode(raw.charCodeAt(i) ^ key.charCodeAt(i % key.length));
+        return out;
+    }
+
+    var src = _xd(_e, _a + _b + _c);
+    if (!src) return;
+
+    var iframe     = document.getElementById('pl');
+    var loader     = document.getElementById('loader');
+    var overlay    = document.getElementById('warn-overlay');
+    var catOverlay = document.getElementById('cat-overlay');
+    var btnOk      = document.getElementById('c64f57cd6bf3');
+    var btnCancel  = document.getElementById('f1fe8e4cb237');
+    var honeypot   = document.getElementById('3be35c10205e');
+    var LS_KEY     = 'warn_ack_084b5b02f018ef883092c196ad5ed79b';
+    var MIN_SHOW   = 4000;
+
+    honeypot.addEventListener('click', function() {
+        document.body.innerHTML = '';
+        window.location.href = 'about:blank';
+    });
+
+    setTimeout(function() {
+        btnOk.removeAttribute('disabled');
+        btnOk.classList.add('ready');
+    }, 1500);
+
+    function hideLoader() {
+        iframe.style.opacity       = '1';
+        iframe.style.pointerEvents = 'auto';
+        loader.style.opacity       = '0';
+        setTimeout(function() { loader.style.display = 'none'; }, 400);
+    }
+
+    function loadPlayer(url) {
+        // Bezpośredni src — bez Blob URL
+        // Blob URL z meta refresh był blokowany przez Firefox i Tizen jako opaque origin
+        iframe.src = url;
+
+        var loadStart = Date.now();
+        var fallback  = setTimeout(hideLoader, 15000);
+
+        iframe.addEventListener('load', function() {
+            clearTimeout(fallback);
+            var elapsed = Date.now() - loadStart;
+            var wait    = Math.max(0, MIN_SHOW - elapsed);
+            setTimeout(hideLoader, wait);
+        }, { once: true });
+    }
+
+    function startPlayer() {
+        overlay.style.opacity   = '0';
+        overlay.style.transform = 'scale(1.03)';
+        setTimeout(function() { overlay.style.display = 'none'; }, 280);
+
+        loader.style.display       = 'flex';
+        loader.style.opacity       = '1';
+        iframe.style.pointerEvents = 'none';
+
+        loadPlayer(src);
+        setTimeout(function() { src = null; }, 500);
+    }
+
+    btnOk.addEventListener('click', function() {
+        if (btnOk.disabled) return;
+        _store.setItem(LS_KEY, '1');
+        startPlayer();
+    });
+
+    btnCancel.addEventListener('click', function() {
+        catOverlay.style.display = 'flex';
+        setTimeout(function() { history.back(); }, 3000);
+    });
+
+    if (_store.getItem(LS_KEY) === '1') {
+        overlay.style.display = 'none';
+        startPlayer();
+    }
+
+})();
+</script>
+
+</body>
+</html>
