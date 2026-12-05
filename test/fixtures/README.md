@@ -188,3 +188,26 @@ a wrong key gives 403; body `{"queries":[{"indexUid":"movies-v2","q":…},{"inde
 | `episode-wodogrzmoty-male-1-1.html` | `GET /bajki/wodogrzmoty-male/1/1/` | `TVEpisode` without a TMDB link; iframe `bysesukior.com/e/38h0krrff44k` |
 | `series-dexter.html` | `GET /seriale/dexter/` | JSON-LD `TVSeries`, `sameAs` TMDB `tv/1405` |
 | `episode-dexter-1-1.html` | `GET /seriale/dexter/1/1/` | iframe `bysesukior.com/e/wewhpxkxt9qf` |
+
+## ogladaj/
+
+Recorded 2026-12-05 from the Mac with curl (desktop Chrome User-Agent, no cookies; plain 200, no challenge). Search:
+`GET https://ogladaj.cc/index.php?do=search&subaction=search&story={q}` (DLE; matches substrings, also in hidden fields that
+hold the IMDb and TMDB ids). Search pages are trimmed to `#dle-content` up to `<footer`, film pages from `full-k1no_title` to
+`page__player-bottom`. No personal data in the bodies.
+
+| File | Request | What it shows |
+|---|---|---|
+| `search-tt15239678.html` | `story=tt15239678` | one card: `Diuna  Część druga` `/film/542-diuna-cz-druga.html`, year tag `2024` |
+| `search-tt6263850.html` | `story=tt6263850` | one card: Deadpool & Wolverine `/film/239-…` |
+| `search-tt31227572.html` | `story=tt31227572` | one card: Predator: Strefa zagrożenia `/film/2316-…` |
+| `search-1276722.html` | `story=1276722` (TMDB id) | one card `/film/3301-…`, whose page names the TMDB id, not an IMDb id |
+| `search-27205.html` | `story=27205` (TMDB id of Inception) | substring hit in a hidden field: Pszczelarz (another film) |
+| `search-9360.html` | `story=9360` (TMDB id of Anaconda 1997) | 6 unrelated cards (substring hits, e.g. `tt31939360`) |
+| `search-empty.html` | `story=tt1375666` (Inception, not on the site) | no cards |
+| `film-542-diuna-czesc-druga.html` | `GET /film/542-diuna-cz-druga.html` | tabs `Mono`, `Dubbing`, `EN`: two `csst.online/embed/{id}/` and `autoembed.pro/embed/movie/tt15239678`; `lek` Lektor, Dubbing |
+| `film-239-deadpool-wolverine.html` | `GET /film/239-deadpool-wolverine.html` | tabs `Vito` (`player.xn--ogldaj-y0a.com`, DNS does not resolve), `Mono` csst.online, `Dubbing` fsst.online, `EN` |
+| `film-2316-predator-strefa-zagrozenia.html` | `GET /film/2316-predator-strefa-zagroenia.html` | `lek` `Lektor AI cam`, no `hd` field |
+| `film-3301-posluchaj-co-chce-ci-powiedziec.html` | `GET /film/3301-posuchaj-co-chc-ci-powiedzie.html` | `autoembed.pro/embed/movie/1276722` (TMDB id), Polish film |
+| `film-487-pszczelarz.html` | `GET /film/487-pszczelarz.html` | `autoembed` names tt15314262 |
+| `film-3408-bordo.html`, `film-3164-stan-wyjatkowy.html`, `film-3111-droga-mleczna.html` | the first three `story=9360` hits | each names another IMDb id |
