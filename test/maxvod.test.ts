@@ -91,7 +91,7 @@ test('movie: name and year match but the page names another IMDb id: no match', 
   assert.ok(!s.calls.some((p) => p.startsWith('/player/')));
 });
 
-test('episode: series player with sezon/odcinek; myvidplay.com named doodstream.com; own-CDN sources skipped', async () => {
+test('episode: series player with sezon/odcinek; mirrors kept as served (the app renames them); own-CDN sources skipped', async () => {
   const s = site();
   const { c } = ctx();
   const links = await maxvod(s.fetch).links(prophecy(1, 2), c);
@@ -99,9 +99,8 @@ test('episode: series player with sezon/odcinek; myvidplay.com named doodstream.
   assert.equal(links.length, 15);
   assert.deepEqual(brief(links).slice(0, 2), ['https://voe.sx/e/4bj0lv4bzfzq Lektor PL 720p', 'https://voe.sx/e/rxoz08xtakgl Lektor PL 720p']);
   assert.ok(brief(links).includes('https://voe.sx/e/qltahco8tjnn Napisy PL 720p'));
-  assert.ok(brief(links).includes('https://doodstream.com/e/mzw59tdkqmn6 Lektor PL 720p'), 'myvidplay.com alias');
+  assert.ok(brief(links).includes('https://myvidplay.com/e/mzw59tdkqmn6 Lektor PL 720p'), 'query stripped');
   assert.ok(brief(links).includes('https://vidmoly.net/embed-nk3fqeigofu5.html Lektor PL Wysoka'));
-  assert.ok(!links.some((l) => l.hosting === 'myvidplay.com'));
 });
 
 test('episode the series lacks: the player serves S01E01, so no links, logged', async () => {

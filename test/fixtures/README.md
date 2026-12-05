@@ -250,3 +250,59 @@ Referer `/player/…` and `/player/play/…` answer 302 to `/login`.
 | `player-diuna-proroctwo-s9e9.html` | same with `sezon=9&odcinek=9` | an episode the series lacks: the page serves S01E01 (`EP_SEZON = 1; EP_ODCINEK = 1`) |
 | `play-locations.json` | `GET /player/play/{uuid}[?original=1]` for every iframe source of the two player pages | path → 302 `Location`: voe.sx, streamlyplayero.online, bysezoxexe.com, doodstream.com, myvidplay.com, vidmoly.net, lulustream.com, luluvdo.com, vidara.to, savefiles.com, veev.to, each with maxvod's `md5`/`expires` query |
 | `throttle-429.html` | ~50 `/player/play/…` requests in 3 s | throttle page `Zbyt wiele żądań`: HTTP 429, `Retry-After: 10` (lifted after 10 s) |
+
+## filmyonline/
+
+Recorded on 2026-12-05 from the server (home IP) with Node `fetch`: one Byparr solve of `https://filmyonline.cc/`
+(~77 s, Firefox/Windows User-Agent), then every request with that User-Agent, `cf_clearance` only,
+`Referer: https://filmyonline.cc/` and `Accept: application/json`. The API answers the same without `XSRF-TOKEN`, without the
+session cookie, with a stale one, without `X-XSRF-TOKEN` and without `Accept`; a missing or foreign `Referer` gives 401.
+Every response sets fresh `XSRF-TOKEN` and session cookies (2 h); `cf_clearance` lasts a year. Trimmed like `obejrzyj/`:
+`seo` and `credits` dropped, and from `title` / `episode` also `images`, `keywords`, `genres`, `production_countries`,
+`primary_video`. No cookies, tokens or IPs in the files.
+
+| File | Request | What it shows |
+|---|---|---|
+| `search-kiler.json` | `GET /api/v1/search/Kiler?loader=searchAutocomplete` | 4 movies; `Kiler` 1997 (tt0127626, id 26125) is the last, after `Kiler-ów 2-óch` |
+| `search-diuna.json` | `GET /api/v1/search/Diuna?loader=searchAutocomplete` | `Diuna` 2021 (id 270) and 1984 (id 271), `Diuna: Część druga` (id 272), series `Diuna: Proroctwo` and `Diuna` 2000 (`is_series: true`) |
+| `search-oppenheimer.json` | `GET /api/v1/search/Oppenheimer?loader=searchAutocomplete` | `Oppenheimer` 2023 (tt15398776, id 1637) second, behind a documentary; people mixed in (`model_type: person`, `imdb_id` `nm…` or null, no `year`) |
+| `search-breaking-bad.json` | `GET /api/v1/search/Breaking%20Bad?loader=searchAutocomplete` | series `Breaking Bad` (tt0903747, id 1164) and two El Camino movies |
+| `search-no-results.json` | `GET /api/v1/search/Qwxzv%20Plorkt?loader=searchAutocomplete` | `results: []` |
+| `title-26125-kiler.json` | `GET /api/v1/titles/26125?loader=titlePage` | `full` `hd` `pl` videos on `myvidplay.com` and `streamtape.com` (name `Kiler PL`), one youtube `trailer` |
+| `title-272-diuna-czesc-druga.json` | `GET /api/v1/titles/272?loader=titlePage` | `filemoon.sx` ×2 and `dood.li`; version only in `name`: `… LektorPL`, `HD DUBBING PL`, `HD ENG` (filemoon ids are dead: Byse 404) |
+| `title-580-gladiator-2.json` | `GET /api/v1/titles/580?loader=titlePage` | `listeamed.net` (VidGuard, not dood) and `do7go.com`, both `Gladiator II LektorPL`; trailers and featurettes |
+| `title-12517-minecraft.json` | `GET /api/v1/titles/12517?loader=titlePage` | `dsvplay.com` `DubbingPL`, `vidara.to` `ENG/NapisyPL/DubbingPL`, `anonmp4.help` `ENG/DubbingPL` |
+| `title-271-diuna-1984.json` | `GET /api/v1/titles/271?loader=titlePage` | no `full` video, only `trailer`, `clip`, `teaser` and `behind the scenes` |
+| `title-404.json` | `GET /api/v1/titles/99999999?loader=titlePage` | HTTP 404 `No query results for model [App\Models\Title] 99999999` |
+| `episode-1164-s01e01.json` | `GET /api/v1/titles/1164/seasons/1/episodes/1?loader=episodePage` | `episode.videos[]`: one `dsvplay.com` video, name `Odcinek 1` (no version) |
+| `episode-404.json` | `GET /api/v1/titles/1164/seasons/1/episodes/99?loader=episodePage` | HTTP 404 `… [App\Models\Episode].` |
+| `season-404.json` | `GET /api/v1/titles/1164/seasons/9/episodes/9?loader=episodePage` | HTTP 404 `… [App\Models\Season].` |
+| `unauthorized-401.json` | the Kiler search without `Referer` (same cookie and UA) | HTTP 401 `{ "message": "" }` |
+| `cf-challenge.html` | the Kiler search without `cf_clearance` (or with another User-Agent) | HTTP 403, `cf-mitigated: challenge`, `<title>Just a moment...`; cut after `</head>` (the challenge script and its tokens dropped) |
+
+## premiumsmart/
+
+Recorded on 2026-12-05 from this Mac with curl, headers `Referer: https://premiumsmart.eu/` and `Accept: application/json`,
+logged in with a free test account (only the `remember_web_*` cookie sent: alone it opens the API). No cookie values,
+e-mail, password or user data are stored. Trimmed by script: `seo`, `credits`, `episodes` dropped, from `title` / `episode`
+also `images`, `keywords`, `genres`, `production_countries`, `primary_video`, `description`; `user_id` of videos → `null`;
+`description` of search results dropped. `title-1195487-projekt-hail-mary.json` keeps the 2 `full` videos and one of each other
+category (the recording had 89 videos, nearly all YouTube clips).
+
+| File | Request | What it shows |
+|---|---|---|
+| `login-wrong-password-422.json` | `POST /auth/login` JSON `{email, password, remember: true}` with a wrong password | HTTP 422 `Te dane logowania nie pasują do żadnego konta.` A good password: HTTP 200 (`bootstrapData` with the user, ~200 KB, not stored) and `Set-Cookie: remember_web_59ba36addc2b2f9401580f014c7f58ea4e30989d=…` (30 days) next to `XSRF-TOKEN` and `premiumsmart_session`; `GET /login` before it sets those two |
+| `login-csrf-419.json` | `POST /auth/login` without the `X-XSRF-TOKEN` header and cookies | HTTP 419 `CSRF token mismatch.` |
+| `search-diuna.json` | `GET /api/v1/search/Diuna?loader=searchPage` | three titles: `Diuna` 2021 (tt1160419, id 1196496), `Diuna: Część druga`, series `Diuna: Proroctwo` |
+| `search-diuna-proroctwo.json` | `GET /api/v1/search/Diuna%3A%20Proroctwo?loader=searchPage` | series `Diuna: Proroctwo` (tt10466872, id 1196498) |
+| `search-wicked-na-dobre.json` | `GET /api/v1/search/Wicked%3A%20na%20dobre?loader=searchPage` | `Wicked: na dobre` (tt19847976, id 1195858) |
+| `search-oppenheimer.json` | `GET /api/v1/search/Oppenheimer?loader=searchPage` | title not on the site: only `person` results |
+| `title-1196496-diuna.json` | `GET /api/v1/titles/1196496?loader=titlePage` (logged in) | 2 `trailer` (YouTube) and 6 `full` `Lektor PL` 1080p: `bysetayico.com` (Byse), `peeplayer.com`, `vids.st`, `vidaraa.cc`, `player.abyssplayer.com`, `streamtape.com` |
+| `title-1196496-guest.json` | the same without a cookie (a bogus remember cookie answers the same) | HTTP 200, `requires_auth: true`, only the 2 trailers |
+| `title-1195858-wicked-na-dobre.json` | `GET /api/v1/titles/1195858?loader=titlePage` | `Dubbing`: Byse 1080p, `vidaraa.cc` 720p; a trailer |
+| `title-1195487-projekt-hail-mary.json` | `GET /api/v1/titles/1195487?loader=titlePage` (trimmed, see above) | `trailer`, `behind the scenes`, `featurette`, `teaser`, `clip` and 2 `full` (Byse, `anonmp4.art`) |
+| `episode-1196498-s01e01.json` | `GET /api/v1/titles/1196498/seasons/1/episodes/1?loader=episodePage` | `episode.videos[]`: Byse, peeplayer, vids.st, `vidaraa.cc` 720p, streamtape, all `Lektor PL` |
+| `episode-404.json` | `GET /api/v1/titles/1196498/seasons/1/episodes/99?loader=episodePage` | HTTP 404 `No query results for model [App\Models\Episode].` |
+
+Without `Referer` the API answers 401 `{"message":""}`. Language types seen live: `Lektor PL`, `PL`, `Dubbing` (`Lektor AI` and
+`CAM` come from the ticket, no title with them found; the test uses made-up videos for those).

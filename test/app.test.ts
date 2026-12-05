@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
@@ -165,7 +165,7 @@ function web(overrides: Route = () => undefined): Route {
 
 function solvedEnv(): Env {
   const e = env();
-  writeFileSync(join(e.DATA_DIR, 'cf.json'), JSON.stringify({ cookie: 'cf_clearance=ok', userAgent: UA }));
+  writeFileSync(join(e.DATA_DIR, 'cf-zaluknij.cc.json'), JSON.stringify({ cookie: 'cf_clearance=ok', userAgent: UA }));
   return e;
 }
 
@@ -652,7 +652,7 @@ test('configure page without MediaFlow: only direct hostings work', async () => 
   const { base } = await start(undefined, { env: noMf });
   const html = await page(base, '?lang=en');
   assert.match(html, /MediaFlow: none/);
-  assert.match(html, /Only direct hostings will work: savefiles\.com, vidara\.to, vidneo\.cc, fsst\.online, byse, cda\.pl, streamtape\.com, secvideo1\.online, vidara\.so\./);
+  assert.match(html, /Only direct hostings will work: savefiles\.com, vidara\.to, vidneo\.cc, fsst\.online, byse, cda\.pl, streamtape\.com, secvideo1\.online, vidara\.so, vidaraa\.cc\./);
   assert.match(html, /voe\.sx<\/td><td>via MediaFlow<\/td><td><span class="no">needs MediaFlow/);
   assert.match(html, /vidara\.to<\/td><td>direct<\/td><td><span class="ok">works<\/span><\/td>/);
   // IP-bound hostings work here, but may fail away from the addon's network (LTE); MediaFlow fixes that
@@ -1109,7 +1109,7 @@ test('configure: filman.cc with login and password fields shown only when checke
     assert.match(html, /<input type="checkbox" name="sources" value="filman">/, 'off by default');
     assert.match(html, new RegExp(`${login}<input name="filman_login"`));
     assert.match(html, new RegExp(`${pass}<input type="password" name="filman_password"`));
-    assert.match(html, /form:has\(input\[value="filman"\]:checked\) \.acct\{display:grid\}/);
+    assert.match(html, /form:has\(input\[value="filman"\]:checked\) #acct-filman[,{]/);
   }
   const body = new URLSearchParams({ submitted: '1', lang: 'en', sources: 'filman', filman_login: 'testuser', filman_password: PASSWORD });
   const res = await (await fetch(`${s.base}/configure`, { method: 'POST', body })).text();
@@ -1121,6 +1121,41 @@ test('configure: filman.cc with login and password fields shown only when checke
   const missing = await (await fetch(`${s.base}/configure`, { method: 'POST', body })).text();
   assert.match(missing, /filman\.cc needs a login and password/);
   assert.doesNotMatch(missing, /manifest\.json/, 'no manifest without the account');
+});
+
+// ---- PLS-21: premiumsmart.eu with an account from the config ----
+
+test('configure: premiumsmart.eu with e-mail and password fields shown only when checked; both account sources at once', async () => {
+  const s = await start(web(), { env: solvedEnv() });
+  for (const [lang, email] of [['en', 'premiumsmart.eu e-mail'], ['pl', 'E-mail do premiumsmart.eu']]) {
+    const html = await page(s.base, `?lang=${lang}`);
+    assert.match(html, /<input type="checkbox" name="sources" value="premiumsmart">/, 'off by default');
+    assert.match(html, new RegExp(`${email}<input name="premiumsmart_login"`));
+    assert.match(html, /<input type="password" name="premiumsmart_password"/);
+    assert.match(html, /form:has\(input\[value="premiumsmart"\]:checked\) #acct-premiumsmart[,{]/);
+    assert.match(html, /<div class="acct" id="acct-premiumsmart">/);
+  }
+  const body = new URLSearchParams({ submitted: '1', lang: 'en', premiumsmart_login: 'user@example.com', premiumsmart_password: PASSWORD, filman_login: 'testuser', filman_password: 'filman-pass' });
+  body.append('sources', 'premiumsmart');
+  body.append('sources', 'filman');
+  const res = await (await fetch(`${s.base}/configure`, { method: 'POST', body })).text();
+  assert.doesNotMatch(res.match(/<a class="lang"[^>]*>/)![0], /premiumsmart_|filman_|example/, 'the language link carries no credentials');
+  const token = res.match(/http:\/\/[^"<\s]+\/([^/]+)\/manifest\.json/)![1];
+  assert.deepEqual(decryptConfig(token, 'test-secret')!.accounts, { premiumsmart: { login: 'user@example.com', password: PASSWORD }, filman: { login: 'testuser', password: 'filman-pass' } });
+  body.delete('premiumsmart_password');
+  const missing = await (await fetch(`${s.base}/configure`, { method: 'POST', body })).text();
+  assert.match(missing, /premiumsmart\.eu needs a login and password/);
+  assert.doesNotMatch(missing, /filman\.cc needs/);
+  assert.doesNotMatch(missing, /manifest\.json/, 'no manifest without the account');
+  assert.ok(!s.logs.some((l) => JSON.stringify(l).includes(PASSWORD)), 'the password never reaches the logs');
+});
+
+test('premiumsmart without an account in the config: empty list, clear log entry, no premiumsmart call', async () => {
+  const s = await start(web(), { env: solvedEnv() });
+  const cfg = encryptConfig({ sources: ['premiumsmart'], hostsOff: [] }, 'test-secret');
+  assert.deepEqual((await (await fetch(`${s.base}/${cfg}/stream/movie/tt1375666.json`)).json()).streams, []);
+  assert.ok(s.logs.some((l) => (l as { source?: string; msg?: string }).source === 'premiumsmart' && /no e-mail and password/.test((l as { msg: string }).msg)));
+  assert.ok(!s.calls.some((c) => c.hostname === 'premiumsmart.eu'));
 });
 
 test('config: accounts are validated; an old config has none', () => {
@@ -1431,4 +1466,52 @@ test('vestroiakr: Miasteczko Halloween (1993) → feed search → post → FileM
   assert.equal(list[0].behaviorHints.filename, 'The.Nightmare.Before.Christmas.1993.720p.WEB-DL.PL.DUBBING.mp4');
   assert.equal((await target(list[0].url)).href, BYSE_STRAIGHT);
   assert.ok(s.calls.some((c) => c.href === 'https://filemoon.to/api/videos/g8yrxywxv1ah/embed/details'));
+});
+
+// ---- PLS-22: dood mirrors ----
+
+test('dood mirror embeds are renamed to doodstream.com before extraction: hosting matched, MediaFlow Doodstream extractor found', async () => {
+  const mirrors = ['myvidplay.com', 'd000d.com', 'dsvplay.com', 'playmogo.com', 'do7go.com', 'dood.li', 'www.dood.li'];
+  const links = mirrors.map((h, i): Link => ({ embedUrl: `https://${h}/e/dood${i}`, hosting: h.replace(/^www\./, ''), version: 'Lektor', quality: 'wysoka', service: 'other' }));
+  const s = await start(web(), { env: solvedEnv(), sources: [source('other', async () => links)] });
+  const list = await streams(s, 'tt1375666', 'movie', ['other']);
+  assert.equal(list.length, mirrors.length);
+  assert.ok(list.every((x) => x.description === 'Lektor PL · 720p · other · doodstream.com'), list.map((x) => x.description).join());
+  const sent = s.calls.filter((c) => c.pathname === '/extractor/video').map((c) => [c.searchParams.get('host'), c.searchParams.get('d')]);
+  assert.deepEqual(sent.sort(), mirrors.map((_, i) => ['Doodstream', `https://doodstream.com/e/dood${i}`]));
+});
+
+// ---- PLS-22: filmyonline.cc ----
+
+/** filmyonline.cc behind the same Cloudflare gate as zaluknij (cookie + UA), 401 without `Referer`. */
+const filmyonlineWeb: Route = (u, init) => {
+  if (u.hostname !== 'filmyonline.cc') return;
+  const h = new Headers(init.headers);
+  if (!h.get('cookie')?.includes('cf_clearance=ok') || h.get('user-agent') !== UA) return challenge();
+  if (h.get('referer') !== 'https://filmyonline.cc/') return json('{"message":""}', 401);
+  if (u.pathname === '/api/v1/search/Kiler') return json(fx('filmyonline/search-kiler.json'));
+  if (u.pathname === '/api/v1/titles/26125') return json(fx('filmyonline/title-26125-kiler.json'));
+  return json(fx('filmyonline/title-404.json'), 404);
+};
+
+test('filmyonline is a default source behind Cloudflare: empty list and no cache during the solve, then a myvidplay link as doodstream.com', async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  const byparr: Route = async (u, init) => {
+    if (u.origin !== 'http://byparr:8191') return;
+    assert.equal(JSON.parse(String(init.body)).url, 'https://filmyonline.cc/');
+    await gate;
+    return json(JSON.stringify({ status: 'ok', solution: { userAgent: UA, cookies: [{ name: 'cf_clearance', value: 'ok' }] } }));
+  };
+  const e = env();
+  const s = await start(web((u, i) => filmyonlineWeb(u, i) ?? byparr(u, i)), { env: e });
+  assert.match(await page(s.base, '?lang=pl'), /value="filmyonline" checked><b>filmyonline\.cc/);
+  assert.deepEqual(await streams(s, 'tt0127626', 'movie', ['filmyonline']), []);
+  assert.ok(s.logs.some((l) => (l as { source?: string; msg?: string }).source === 'filmyonline' && (l as { msg: string }).msg === 'source failed'));
+  release();
+  await new Promise((r) => setTimeout(r, 20));
+  const list = await streams(s, 'tt0127626', 'movie', ['filmyonline']);
+  assert.deepEqual(list.map((x) => x.description), ['PL · 720p · filmyonline.cc · doodstream.com']); // streamtape is not routed in web(): extraction fails
+  assert.ok(s.calls.some((c) => c.searchParams.get('d') === 'https://doodstream.com/e/9sdp3p8lbmei'));
+  assert.ok(existsSync(join(e.DATA_DIR, 'cf-filmyonline.cc.json')), 'own clearance file');
 });

@@ -64,12 +64,17 @@ sites.
 | bajeczki24.pl | |
 | cda.pl | free movies only (no premium); matched by the upload title |
 | filman.cc | needs a free account, entered in the configurator |
+| filmyonline.cc | behind Cloudflare: the addon uses Byparr |
 | maxvod.tv | the site's own files are skipped (they need a Referer header) |
 | obejrzyj.to | |
 | ogladaj.cc | movies only; the same files as seriale.vip |
+| premiumsmart.eu | needs a free account (e-mail and password), entered in the configurator |
 | seriale.vip | |
 | vestroiakr.blogspot.com | |
 | zaluknij.cc | behind Cloudflare: the addon uses Byparr |
+
+Sites behind Cloudflare (filmyonline.cc, zaluknij.cc): the first requests after the addon starts (or after the cookie
+expires) give no streams from them for about a minute, while Byparr solves the challenge.
 
 ## 🎬 Video hostings
 
@@ -112,11 +117,11 @@ The configurator is at `/configure`. It has three steps: sources, hostings, inst
 | Component | Image | Purpose | Required |
 |---|---|---|---|
 | **addon** | built from this repo (`Dockerfile`, Node 22) | Stremio API, configurator, site search, extractors, `/play` redirects | yes |
-| **Byparr** | `ghcr.io/thephaseless/byparr` | solves the Cloudflare challenge (zaluknij.cc) and hands the cookie to the addon | yes |
+| **Byparr** | `ghcr.io/thephaseless/byparr` | solves the Cloudflare challenge (filmyonline.cc, zaluknij.cc) and hands the cookie to the addon | yes |
 | **MediaFlow Proxy** | `ghcr.io/mhdzumair/mediaflow-proxy-light` | extractors for hostings the addon does not handle itself; video proxy for IP-bound streams | no, but gives more hostings |
 | **reverse proxy** | your own (Caddy, Nginx Proxy Manager, Traefik, …) | HTTPS for the addon and MediaFlow inside the home network (the domain points to a private IP) | for Stremio |
 
-The `addon-data` volume (`/data`) keeps the Cloudflare cookie and filman.cc sessions across restarts.
+The `addon-data` volume (`/data`) keeps the Cloudflare cookies (one per site) and the filman.cc and premiumsmart.eu sessions across restarts.
 
 ## 🔒 Security and network
 
@@ -250,7 +255,7 @@ docker compose -f deploy/compose.yml -f deploy/compose.mediaflow.yml --env-file 
 
 | Variable | Required | Description |
 |---|---|---|
-| `SECRET_KEY` | yes | Key the addon uses to encrypt the config in the manifest URL (incl. the filman.cc account) and `/play` tokens. A new key invalidates installed URLs. |
+| `SECRET_KEY` | yes | Key the addon uses to encrypt the config in the manifest URL (incl. the filman.cc and premiumsmart.eu accounts) and `/play` tokens. A new key invalidates installed URLs. |
 | `TMDB_API_KEY` | yes | TMDB API v3 key: Polish title and year for an IMDb id. |
 | `LAN_IP` | yes | Host IP that Compose publishes the ports on. |
 | `ADDON_PUBLIC_URL` | recommended | Addon address the player sees, used in manifest and `/play` URLs. Empty: the address from the request. |
@@ -263,7 +268,7 @@ docker compose -f deploy/compose.yml -f deploy/compose.mediaflow.yml --env-file 
 ## 📲 Install in Stremio and AIOStreams
 
 1. Open `https://pls.home.example/configure`.
-2. Choose the sites. For filman.cc enter the login and password of a free account.
+2. Choose the sites. For filman.cc enter the login and password of a free account, for premiumsmart.eu the e-mail and password.
 3. Choose the hostings and options: CAM versions, AI versions, response time limit.
 4. Click **Generate URL**.
 5. Click **Install in Stremio**, or copy the manifest URL.

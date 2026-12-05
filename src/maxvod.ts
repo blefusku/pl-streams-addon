@@ -10,8 +10,6 @@ const BASE = 'https://maxvod.tv';
 const MAX_PAGE_CANDIDATES = 3;
 /** `langKey` → addon version; the rest (`polski`) is `PL`; `oryginal` (original audio, no PL) is dropped. */
 const VERSIONS: Record<string, string> = { lektor: 'Lektor PL', dubbing: 'Dubbing PL', napisy: 'Napisy PL' };
-// mirrors serve the same video ids (myvidplay.com and doodstream.com both redirect to playmogo.com, vidmoly.net to vidmoly.biz; 2026-12-05)
-const ALIASES: Record<string, string> = { 'myvidplay.com': 'doodstream.com', 'playmogo.com': 'doodstream.com', 'vidmoly.biz': 'vidmoly.net' };
 
 type Src = { uuid: string; quality: string | null; mediaType: string; langKey: string; variant?: string };
 
@@ -67,7 +65,7 @@ export function maxvod(f: typeof fetch): Source {
     if (!res.ok || body.includes('Zbyt wiele żądań')) throw new Error(`maxvod ${new URL(url).pathname}: HTTP ${res.status}`);
     return body;
   }
-  /** Hosting embed a source redirects to, without maxvod's `md5`/`expires` query; mirrors renamed. '' for a dead or broken source. */
+  /** Hosting embed a source redirects to, without maxvod's `md5`/`expires` query (mirrors are renamed in the app). '' for a dead or broken source. */
   async function embed(s: Src, signal: AbortSignal) {
     const path = `/player/play/${s.uuid}${s.variant === 'original' ? '?original=1' : ''}`;
     const res = await f(BASE + path, init(signal));
@@ -79,7 +77,6 @@ export function maxvod(f: typeof fetch): Source {
     if (res.status === 429 || (res.status === 302 && url.hostname === 'maxvod.tv')) throw new Error(`maxvod ${path}: HTTP ${res.status} ${location ?? ''}`);
     if (res.status !== 302) return ''; // one broken source drops only its own link
     url.search = '';
-    url.hostname = ALIASES[url.hostname] ?? url.hostname;
     return url.href;
   }
 

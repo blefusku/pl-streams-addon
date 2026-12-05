@@ -1,3 +1,4 @@
+import type { CfRequest } from './cloudflare.ts';
 import type { Title } from './tmdb.ts';
 import type { Link, Source } from './source.ts';
 
@@ -67,12 +68,16 @@ export function episodeUrl(seriesHtml: string, season: number, episode: number):
   return [...list.matchAll(/<a href="([^"]+)">\[s(\d+)e(\d+)\]/g)].find(([, , s, e]) => Number(s) === season && Number(e) === episode)?.[1];
 }
 
-/** zaluknij.cc as a source; `get` is the Cloudflare client (the site sits behind a challenge). */
-export function zaluknij(get: (url: string, signal?: AbortSignal) => Promise<string>): Source {
+/** zaluknij.cc as a source; `request` is the Cloudflare client (the site sits behind a challenge). */
+export function zaluknij(request: CfRequest): Source {
   return {
     name: 'zaluknij',
     async links({ title, season, episode }, { signal, log, cached, time }) {
-      const fetchPage = (url: string) => get(url, signal);
+      const fetchPage = async (url: string) => {
+        const res = await request(url, { signal });
+        if (!res.ok) throw new Error(`GET ${url}: HTTP ${res.status}`);
+        return res.text();
+      };
       const page = await cached(`page:${title.imdb}`, 'page', async () => {
         const found = await time('search', () => findPage(fetchPage, title));
         if (!found) log({ msg: 'zaluknij: no match', title: title.title, original: title.original, year: title.year });

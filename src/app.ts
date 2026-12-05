@@ -4,6 +4,8 @@ import { cloudflareClient } from './cloudflare.ts';
 import { findTitle, type Title } from './tmdb.ts';
 import { zaluknij } from './zaluknij.ts';
 import { obejrzyj } from './obejrzyj.ts';
+import { premiumsmart } from './premiumsmart.ts';
+import { filmyonline } from './filmyonline.ts';
 import { serialevip } from './serialevip.ts';
 import { bajeczki } from './bajeczki.ts';
 import { vestroiakr } from './vestroiakr.ts';
@@ -13,8 +15,8 @@ import { ogladaj } from './ogladaj.ts';
 import { maxvod } from './maxvod.ts';
 import { SITES, type Ctx, type Embed, type Link, type Query, type Source } from './source.ts';
 import { extract, extractorFor, lazyUrl, proxyUrl } from './mediaflow.ts';
-import { byseCode, directFor, family, type Resolved, type Subtitle } from './direct.ts';
-import { configurePage, filmanAccount, formTimeout, hostsOff, pickLang } from './configure.ts';
+import { byseCode, directFor, family, unmirror, type Resolved, type Subtitle } from './direct.ts';
+import { ACCOUNTS, configurePage, formAccounts, formTimeout, hostsOff, pickLang } from './configure.ts';
 import { readFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { BlockList, isIP } from 'node:net';
@@ -52,7 +54,7 @@ const manifest = (base: string) => ({
   id: 'pl.streams',
   version: '0.1.0',
   name: 'PL Streams',
-  description: 'Streams from Polish sites (bajeczki24.pl, cda.pl, filman.cc, maxvod.tv, obejrzyj.to, ogladaj.cc, seriale.vip, vestroiakr.blogspot.com, zaluknij.cc): direct hostings, more with MediaFlow Proxy',
+  description: 'Streams from Polish sites (bajeczki24.pl, cda.pl, filman.cc, filmyonline.cc, maxvod.tv, obejrzyj.to, ogladaj.cc, premiumsmart.eu, seriale.vip, vestroiakr.blogspot.com, zaluknij.cc): direct hostings, more with MediaFlow Proxy',
   resources: ['stream'],
   types: ['movie', 'series'],
   idPrefixes: ['tt'],
@@ -157,6 +159,8 @@ export function createApp(deps: Deps) {
     cda(deps.fetch),
     ogladaj(deps.fetch),
     maxvod(deps.fetch),
+    premiumsmart({ fetch: deps.fetch, dataDir: env.DATA_DIR, secret: env.SECRET_KEY }),
+    filmyonline(cloudflareClient({ fetch: deps.fetch, byparrUrl: env.BYPARR_URL, dataDir: env.DATA_DIR, log, siteUrl: 'https://filmyonline.cc/' })),
   ];
   const mf = {
     fetch: deps.fetch,
@@ -207,7 +211,7 @@ export function createApp(deps: Deps) {
   /** One source end to end: links → hosting filter → extraction → streams. */
   async function sourceStreams(s: Source, q: Query, id: string, cfg: Config, ctx: Ctx, base: string, endsAt: number) {
     const t = q.title;
-    const links = (await s.links(q, ctx)).map((l) => ({ ...l, hosting: family(l.hosting) })); // byse*.com → byse
+    const links = (await s.links(q, ctx)).map((l) => ({ ...l, embedUrl: unmirror(l.embedUrl), hosting: family(l.hosting) })); // byse*.com → byse, dood mirrors → doodstream.com
     // AIOStreams marks URLs ending in .m3u8 as live (no seeking): hand out an addon redirect, stream URL encrypted
     // HLS gets an ISM-style suffix: ExoPlayer reads it as HLS (WuPlay error 3003 and stutter without a hint),
     // AIOStreams' live check (path ends in .m3u8) misses it
@@ -296,7 +300,7 @@ export function createApp(deps: Deps) {
           log: (e) => log({ source: s.name, id, ...e }),
           cached: (key, ttl, fn) => cached(`${s.name}:${key}`, orEmpty(TTL[ttl]), fn),
           account: cfg.accounts?.[s.name],
-          usable: (hosting) => usableLink({ hosting }), // directFor knows every Byse domain
+          usable: (hosting) => usableLink({ hosting: family(hosting) }), // mirrors too, not only Byse domains
         };
         const h = health.get(s.name) ?? { fails: 0, until: 0, last: 0 };
         health.set(s.name, h);
@@ -331,11 +335,11 @@ export function createApp(deps: Deps) {
     const chosen = url.searchParams.getAll('sources');
     const has = (k: string) => url.searchParams.has(k);
     const off = hostsOff(url, Boolean(env.MEDIAFLOW_URL));
-    const filman = chosen.includes('filman') ? filmanAccount(url) : undefined;
-    const accounts = filman && { filman };
+    const accounts = formAccounts(url);
     const timeoutMs = formTimeout(url);
-    const ready = chosen.length && (!chosen.includes('filman') || filman); // filman without an account: the page asks for it
-    const manifest = ready ? `${publicBase(req)}/${encryptConfig({ sources: chosen, hostsOff: off, ...(accounts && { accounts }), ...(has('cam') && { cam: true }), ...(has('ai') && { ai: true }), ...(timeoutMs !== TIMEOUT.def && { timeoutMs }) }, env.SECRET_KEY)}/manifest.json` : '';
+    // a source without its account: the page asks for it
+    const ready = chosen.length && ACCOUNTS.every((s) => !chosen.includes(s) || accounts[s]);
+    const manifest = ready ? `${publicBase(req)}/${encryptConfig({ sources: chosen, hostsOff: off, ...(Object.keys(accounts).length && { accounts }), ...(has('cam') && { cam: true }), ...(has('ai') && { ai: true }), ...(timeoutMs !== TIMEOUT.def && { timeoutMs }) }, env.SECRET_KEY)}/manifest.json` : '';
     const lang = pickLang(url.searchParams.get('lang'), req.headers['accept-language']);
     return configurePage({ lang, url, mediaflow: Boolean(env.MEDIAFLOW_URL), manifest });
   }
@@ -348,7 +352,7 @@ export function createApp(deps: Deps) {
       res.end(type === 'application/json' ? JSON.stringify(body) : body);
     };
     if (url.pathname === '/' || url.pathname === '/configure' || /^\/[^/]+\/configure$/.test(url.pathname)) {
-      if (req.method === 'POST') url.search = await formBody(req); // POST: the filman password stays out of URLs and proxy logs
+      if (req.method === 'POST') url.search = await formBody(req); // POST: account passwords stay out of URLs and proxy logs
       return send(200, configure(req, url), 'text/html');
     }
     if (PNG[url.pathname]) {
@@ -394,7 +398,7 @@ export function createApp(deps: Deps) {
 
   return (req: IncomingMessage, res: ServerResponse) => {
     route(req, res).catch((err) => {
-      // path only: a GET /configure query may carry the filman password
+      // path only: a GET /configure query may carry an account password
       deps.log({ msg: 'request failed', url: req.url?.split('?')[0], error: String(err) });
       if (!res.headersSent) res.writeHead(200, { 'content-type': 'application/json' });
       res.end('{"streams":[]}');

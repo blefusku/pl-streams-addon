@@ -7,7 +7,7 @@ export const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 
 export const hostOf = (url: string) => (URL.canParse(url) ? new URL(url).hostname.replace(/^www\./, '') : '');
 
 /** Source name → site; the configure page lists them alphabetically by site. */
-export const SITES: Record<string, string> = { zaluknij: 'zaluknij.cc', obejrzyj: 'obejrzyj.to', serialevip: 'seriale.vip', filman: 'filman.cc', bajeczki: 'bajeczki24.pl', vestroiakr: 'vestroiakr.blogspot.com', cda: 'cda.pl', ogladaj: 'ogladaj.cc', maxvod: 'maxvod.tv' };
+export const SITES: Record<string, string> = { zaluknij: 'zaluknij.cc', obejrzyj: 'obejrzyj.to', serialevip: 'seriale.vip', filman: 'filman.cc', bajeczki: 'bajeczki24.pl', vestroiakr: 'vestroiakr.blogspot.com', cda: 'cda.pl', ogladaj: 'ogladaj.cc', maxvod: 'maxvod.tv', premiumsmart: 'premiumsmart.eu', filmyonline: 'filmyonline.cc' };
 
 /** One link to a hosting embed; `service` is the source name. */
 export type Link = { embedUrl: string; hosting: string; version: string; quality: string; service: string };
@@ -22,7 +22,7 @@ export type Ctx = {
   cached: <T>(key: string, ttl: 'page' | 'links', fn: () => Promise<T>) => Promise<T>;
   /** Adds the run time of `fn` to the request's stage timings. */
   time: <T>(stage: string, fn: () => Promise<T>) => Promise<T>;
-  /** The source's account from the config (filman.cc); undefined when the user gave none. */
+  /** The source's account from the config (filman.cc, premiumsmart.eu); undefined when the user gave none. */
   account?: Account;
   /** Whether this server can play links from a hosting: lets a source skip costly lookups for the rest. */
   usable: (hosting: string) => boolean;
