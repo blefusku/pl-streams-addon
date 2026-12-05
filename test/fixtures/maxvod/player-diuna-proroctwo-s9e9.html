@@ -1,0 +1,1024 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Diuna: Proroctwo</title>
+    <link rel="stylesheet" href="/vendor/shaka-player/controls.css?v=1785253831">
+    <script>window['__onGCastApiAvailable'] = function(ok) {
+        if (ok) document.dispatchEvent(new CustomEvent('castReady'));
+    };</script>
+    <script src="https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1" async></script>
+    <style>
+        *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+        html, body {
+            width: 100%; height: 100%;
+            background: #000;
+            overflow: hidden;
+            font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+        }
+
+        /* ── layout ─────────────────────────────────────────────────────── */
+        .pv-outer { display: flex; flex-direction: column; width: 100%; height: 100%; }
+
+
+        .pv-lang-pills {
+            display: flex;
+            gap: 0.4rem;
+            padding: 0.4rem 0.7rem;
+            background: #0d1117;
+            border-bottom: 1px solid rgba(255,255,255,0.07);
+            overflow-x: auto;
+            scrollbar-width: none;
+            flex-shrink: 0;
+        }
+        .pv-lang-pills::-webkit-scrollbar { display: none; }
+
+        .pv-lang-pill {
+            display: inline-flex; align-items: center; gap: 0.35rem;
+            padding: 0.24rem 0.65rem;
+            border-radius: 50px;
+            font-size: 0.72rem; font-weight: 600;
+            border: 1px solid rgba(255,255,255,0.12);
+            background: rgba(255,255,255,0.04);
+            color: #94a3b8;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: background 0.18s, color 0.18s, border-color 0.18s;
+        }
+        .pv-lang-pill:hover { border-color: rgba(255,255,255,0.25); color: #cbd5e1; }
+        .pv-lang-pill.active { background: rgb(229,9,20); border-color: rgb(229,9,20); color: #fff; }
+        .pv-lang-pill .pv-lang-count {
+            font-size: 0.64rem; font-weight: 700;
+            background: rgba(255,255,255,0.15);
+            padding: 0.04rem 0.35rem; border-radius: 50px;
+        }
+        .pv-lang-pill.active .pv-lang-count { background: rgba(255,255,255,0.28); }
+        .pv-lang-pill .pv-lang-caret { font-size: 0.6rem; opacity: 0.7; }
+        .pv-lang-pill .pv-lang-change { font-weight: 500; opacity: 0.8; }
+
+        /* ── player picker modal ─────────────────────────────────────────── */
+        .pv-picker {
+            position: fixed; inset: 0; z-index: 40;
+            background: rgba(0,0,0,0.72);
+            display: none; align-items: center; justify-content: center;
+            padding: 0.75rem;
+        }
+        .pv-picker.visible { display: flex; }
+        .pv-picker-box {
+            width: 100%; max-width: 440px; max-height: 100%;
+            display: flex; flex-direction: column;
+            background: #0d1117;
+            border: 1px solid rgba(255,255,255,0.1);
+            border-radius: 8px;
+            color: #e2e8f0;
+            overflow: hidden;
+        }
+        .pv-picker-head {
+            display: flex; align-items: center; justify-content: space-between;
+            padding: 0.55rem 0.85rem;
+            border-bottom: 1px solid rgba(255,255,255,0.07);
+            font-size: 0.85rem; font-weight: 600;
+        }
+        .pv-add-link-btn {
+            display: inline-flex; align-items: center; gap: 0.3rem;
+            margin-left: auto; flex-shrink: 0;
+            padding: 0.22rem 0.7rem;
+            background: transparent; border: 1px solid rgba(255,255,255,0.15);
+            border-radius: 20px; color: #94a3b8;
+            font-size: 0.72rem; font-weight: 500; text-decoration: none;
+            transition: all 0.2s; white-space: nowrap;
+        }
+        .pv-add-link-btn:hover { border-color: rgb(229,9,20); color: #fff; background: rgba(229,9,20,0.15); }
+        .pv-picker-footer { padding: 0.6rem 0.8rem; border-top: 1px solid rgba(255,255,255,0.07); text-align: center; }
+        .pv-picker-footer a { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.45rem 1.1rem; background: rgb(229,9,20); color: #fff; font-size: 0.78rem; font-weight: 600; text-decoration: none; border-radius: 6px; transition: background 0.2s; }
+        .pv-picker-footer a:hover { background: #ff1a25; color: #fff; }
+        .pv-picker-close {
+            background: none; border: none;
+            color: #64748b; cursor: pointer; font-size: 1.1rem; line-height: 1;
+        }
+        .pv-picker-close:hover { color: #fff; }
+        .pv-picker-body { overflow-y: auto; }
+        .pv-picker-table { width: 100%; border-collapse: collapse; font-size: 0.78rem; }
+        .pv-picker-table th {
+            position: sticky; top: 0;
+            background: #0d1117;
+            text-align: left; font-weight: 600; color: #64748b;
+            padding: 0.4rem 0.85rem;
+            border-bottom: 1px solid rgba(255,255,255,0.07);
+        }
+        .pv-picker-table td {
+            padding: 0.45rem 0.85rem;
+            border-bottom: 1px solid rgba(255,255,255,0.05);
+        }
+        .pv-picker-table tbody tr { cursor: pointer; transition: background 0.15s; }
+        .pv-picker-table tbody tr:hover { background: rgba(255,255,255,0.06); }
+        .pv-picker-table tbody tr.active { background: rgba(229,9,20,0.18); }
+        .pv-picker-table tbody tr.active td:first-child { color: #fff; font-weight: 600; }
+        .pv-picker-quality { color: #94a3b8; }
+        .pv-picker-play {
+            background: rgb(229,9,20); color: #fff; border: none;
+            padding: 0.2rem 0.6rem; border-radius: 4px;
+            cursor: pointer; font-size: 0.72rem; white-space: nowrap;
+        }
+
+        .pv-player { position: relative; flex: 1; background: #000; overflow: hidden; }
+
+        /* ── placeholder ─────────────────────────────────────────────────── */
+        .pv-placeholder {
+            position: absolute; inset: 0;
+            display: flex; align-items: center; justify-content: center;
+            cursor: pointer; z-index: 10;
+        }
+        .pv-ph-bg {
+            position: absolute; inset: 0;
+            background-size: cover; background-position: center;
+        }
+        .pv-ph-dim { position: absolute; inset: 0; background: rgba(0,0,0,0.52); }
+        .pv-ph-btn {
+            position: relative; z-index: 2;
+            width: 68px; height: 68px; border-radius: 50%;
+            background: rgb(229,9,20); border: none; color: #fff;
+            display: flex; align-items: center; justify-content: center;
+            cursor: pointer; box-shadow: 0 0 40px rgba(229,9,20,0.4);
+            transition: transform 0.18s, background 0.18s;
+        }
+        .pv-ph-btn:hover { transform: scale(1.1); background: #ff1a25; }
+        .pv-ph-btn svg { width: 28px; height: 28px; fill: #fff; margin-left: 4px; }
+        .pv-placeholder.hidden { display: none; }
+
+        /* ── shaka wrap ──────────────────────────────────────────────────── */
+        .pv-shaka-wrap { position: absolute; inset: 0; display: none; }
+        .pv-shaka-wrap.visible { display: block; }
+
+        .shaka-video-container { width: 100%; height: 100%; }
+        .pv-skip-btn { background: none; border: 0; color: #fff; cursor: pointer; width: 40px; height: 40px; padding: 0; display: inline-flex; align-items: center; justify-content: center; opacity: .9; }
+        .pv-skip-btn:hover { opacity: 1; }
+        .pv-skip-btn svg { width: 26px; height: 26px; display: block; flex: none; }
+        .shaka-controls-button-panel > .pv-skip-btn { flex: 0 0 auto; width: 36px; height: 32px; padding: 0; margin: 1px 0; }
+        .shaka-controls-button-panel { justify-content: flex-start; }
+        .shaka-hidden-rewind-container, .shaka-hidden-fast-forward-container { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+        .pv-seek-toast { position: absolute; top: 14%; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,.65); color: #fff; font-size: 18px; font-weight: 600; padding: 6px 14px; border-radius: 20px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 5; }
+        .shaka-controls-button-panel .shaka-current-time { white-space: nowrap; }
+        @media (max-width: 700px) {
+            /* na telefonie głośność reguluje się sprzętowo — zwalniamy miejsce na pasku */
+            .shaka-controls-button-panel .shaka-mute-button,
+            .shaka-controls-button-panel .shaka-volume-bar-container { display: none !important; }
+            .shaka-controls-button-panel > * { padding: 0 3px; }
+            .shaka-controls-button-panel > .pv-skip-btn { width: 34px; }
+            .shaka-controls-button-panel .shaka-current-time { font-size: 12px; }
+        }
+        .shaka-video-container video { width: 100%; height: 100%; display: block; background: #000; }
+
+        /* Shaka UI theme */
+        .shaka-controls-container {
+            background: linear-gradient(transparent 55%, rgba(0,0,0,0.82)) !important;
+        }
+
+        /* ── iframe wrap ─────────────────────────────────────────────────── */
+        .pv-iframe-wrap { position: absolute; inset: 0; display: none; }
+        .pv-iframe-wrap.visible { display: block; }
+        .pv-iframe-wrap iframe { width: 100%; height: 100%; border: none; }
+
+        /* ── chromecast button ───────────────────────────────────────────── */
+        .pv-cast-btn {
+            position: absolute; top: 8px; right: 8px; z-index: 15;
+            display: none;
+            background: rgba(0,0,0,0.55); border: none;
+            border-radius: 6px; padding: 5px 7px; cursor: pointer;
+        }
+        google-cast-launcher {
+            display: block; width: 22px; height: 22px;
+            --connected-color: rgb(229,9,20);
+            --disconnected-color: #94a3b8;
+        }
+
+        /* ── cast overlay ────────────────────────────────────────────────── */
+        .pv-cast-overlay {
+            position: absolute; inset: 0; z-index: 20;
+            background: rgba(0,0,0,0.9);
+            display: none; flex-direction: column;
+            align-items: center; justify-content: center; gap: 0.7rem;
+            color: #fff;
+        }
+        .pv-cast-overlay.visible { display: flex; }
+        .pv-cast-icon { font-size: 2.8rem; }
+        .pv-cast-label { color: #94a3b8; font-size: 0.88rem; }
+        .pv-cast-label strong { color: #fff; }
+        .pv-cast-actions { display: flex; gap: 0.6rem; margin-top: 0.4rem; }
+        .pv-cast-stop {
+            background: rgb(229,9,20); color: #fff; border: none;
+            padding: 0.32rem 0.85rem; border-radius: 4px;
+            cursor: pointer; font-size: 0.8rem;
+        }
+        .pv-cast-local {
+            background: transparent; color: #94a3b8;
+            border: 1px solid rgba(255,255,255,0.15);
+            padding: 0.32rem 0.85rem; border-radius: 4px;
+            cursor: pointer; font-size: 0.8rem;
+        }
+
+        /* ── continue banner ─────────────────────────────────────────────── */
+        .pv-continue {
+            position: absolute; bottom: 0; left: 0; right: 0; z-index: 12;
+            background: rgba(0,0,0,0.88);
+            border-top: 1px solid rgba(255,255,255,0.07);
+            padding: 0.52rem 1rem;
+            display: flex; align-items: center; gap: 0.75rem;
+            color: #f1f5f9; font-size: 0.8rem;
+        }
+        .pv-continue.hidden { display: none; }
+        .pv-continue-bar {
+            flex: 1; height: 2px;
+            background: rgba(255,255,255,0.12); border-radius: 2px; overflow: hidden;
+        }
+        .pv-continue-bar-fill { height: 100%; background: rgb(229,9,20); }
+        .pv-btn-resume {
+            background: rgb(229,9,20); color: #fff; border: none;
+            padding: 0.26rem 0.7rem; border-radius: 4px;
+            cursor: pointer; font-size: 0.76rem; white-space: nowrap;
+        }
+        .pv-btn-dismiss {
+            background: none; border: none;
+            color: #64748b; cursor: pointer; font-size: 1rem; line-height: 1;
+        }
+
+        /* ── error / no sources ──────────────────────────────────────────── */
+        .pv-error {
+            display: flex; flex-direction: column;
+            align-items: center; justify-content: center;
+            height: 100%; gap: 0.75rem; color: #64748b;
+        }
+        .pv-error svg { opacity: 0.5; }
+        .pv-error p { font-size: 0.88rem; }
+
+        .pv-toast {
+            position: absolute; bottom: 48px; left: 50%; transform: translateX(-50%);
+            background: #1e293b; color: #f87171;
+            border: 1px solid rgba(248,113,113,0.3);
+            padding: 0.5rem 1rem; border-radius: 6px;
+            font-size: 0.78rem; white-space: nowrap;
+            z-index: 30; transition: opacity 0.5s;
+        }
+        .pv-toast.fade { opacity: 0; pointer-events: none; }
+
+        /* ── fullscreen top progress bar ────────────────────────────────── */
+        .pv-top-progress {
+            position: absolute; top: 0; left: 0; right: 0;
+            height: 5px; z-index: 25;
+            background: rgba(255,255,255,0.15);
+            display: none;
+            pointer-events: none;
+        }
+        .pv-top-progress-fill {
+            height: 100%;
+            background: rgb(229,9,20);
+            width: 0%;
+            transition: width 0.5s linear;
+        }
+
+        /* ── next episode banner ─────────────────────────────────────────── */
+        .pv-next-ep {
+            position: absolute; bottom: 0; left: 0; right: 0; z-index: 13;
+            background: rgba(0,0,0,0.9);
+            border-top: 1px solid rgba(229,9,20,0.4);
+            padding: 0.55rem 1rem;
+            display: flex; align-items: center; gap: 0.75rem;
+            color: #f1f5f9; font-size: 0.82rem;
+        }
+        .pv-next-ep.hidden { display: none; }
+        .pv-next-ep-count {
+            display: inline-flex; align-items: center; justify-content: center;
+            width: 28px; height: 28px; border-radius: 50%;
+            background: rgb(229,9,20); color: #fff;
+            font-size: 0.9rem; font-weight: 700; flex-shrink: 0;
+        }
+        .pv-next-ep-go {
+            margin-left: auto;
+            background: rgb(229,9,20); color: #fff; border: none;
+            padding: 0.28rem 0.75rem; border-radius: 4px;
+            cursor: pointer; font-size: 0.76rem; white-space: nowrap;
+        }
+        .pv-next-ep-cancel {
+            background: none; border: none;
+            color: #64748b; cursor: pointer; font-size: 1rem; line-height: 1;
+        }
+    </style>
+</head>
+<body>
+
+
+
+                
+            
+    
+    
+    
+                                            
+            
+    
+    
+                
+                        
+            
+    
+    
+                
+                                            
+            
+    
+    
+                
+                        
+            
+    
+    
+                
+                        
+            
+    
+    
+                
+                        
+            
+    
+    
+                
+                        
+            
+    
+    
+    
+                        
+            
+    
+    
+    
+                        
+            
+    
+    
+    
+                        
+            
+    
+    
+    
+                        
+            
+    
+    
+    
+                        
+            
+    
+    
+    
+                        
+            
+    
+    
+    
+                        
+            
+    
+    
+    
+                        
+            
+    
+    
+    
+        
+<div class="pv-outer">
+
+    
+        <div class="pv-lang-pills" id="pvLangPills">
+                <button class="pv-lang-pill active" data-lang="lektor" data-label="Lektor">
+            Lektor <span class="pv-lang-count">18</span> <span class="pv-lang-caret">▼</span>
+        </button>
+                <button class="pv-lang-pill " data-lang="napisy" data-label="Napisy PL">
+            Napisy PL <span class="pv-lang-count">4</span> <span class="pv-lang-caret">▼</span>
+        </button>
+                <a class="pv-add-link-btn" href="/request-film?title=Diuna%3A%20Proroctwo&amp;type=series&amp;season_number=1&amp;episode_number=1" target="_parent" title="Zgłoś brakujący link do odcinka">
+            ＋ Dodaj linki
+        </a>
+    </div>
+
+    <div class="pv-picker" id="pvPicker">
+        <div class="pv-picker-box">
+            <div class="pv-picker-head">
+                <span id="pvPickerTitle"></span>
+                <button class="pv-picker-close" id="pvPickerClose">✕</button>
+            </div>
+            <div class="pv-picker-body">
+                <table class="pv-picker-table">
+                    <thead><tr><th>Player</th><th>Jakość</th><th></th></tr></thead>
+                    <tbody id="pvPickerRows"></tbody>
+                </table>
+            </div>
+            <div class="pv-picker-footer">
+                <a href="/request-film?title=Diuna%3A%20Proroctwo&amp;type=series&amp;season_number=1&amp;episode_number=1" target="_parent">＋ Zgłoś brakujący link do odcinka</a>
+            </div>
+        </div>
+    </div>
+    
+    <div class="pv-player" id="pvPlayer">
+
+        <div class="pv-top-progress" id="pvTopProgress">
+            <div class="pv-top-progress-fill" id="pvTopProgressFill"></div>
+        </div>
+
+        <div class="pv-placeholder" id="pvPlaceholder">
+            <div class="pv-ph-bg"
+                 style="background-image:url('/images/posters/diuna-proroctwo-dune-prophecy.jpg')"></div>
+            <div class="pv-ph-dim"></div>
+            <button class="pv-ph-btn">
+                <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+            </button>
+        </div>
+
+        <div class="pv-shaka-wrap" id="pvShakaWrap">
+            <div id="pvShakaContainer">
+                <video id="pvVideo" playsinline oncontextmenu="return false;" controlsList="nodownload noremoteplayback" disablePictureInPicture></video>
+            </div>
+        </div>
+
+        <div class="pv-iframe-wrap" id="pvIframeWrap">
+            <iframe id="pvIframe" src="" allowfullscreen
+                    allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+                    loading="lazy"></iframe>
+        </div>
+
+        <button class="pv-cast-btn" id="pvCastBtn">
+            <google-cast-launcher></google-cast-launcher>
+        </button>
+
+        <div class="pv-cast-overlay" id="pvCastOverlay">
+            <span class="pv-cast-icon">📺</span>
+            <p class="pv-cast-label">Nadawanie na <strong id="pvCastDevice">telewizor</strong></p>
+            <div class="pv-cast-actions">
+                <button class="pv-cast-local" id="pvCastLocal">Odtwarzaj lokalnie</button>
+                <button class="pv-cast-stop"  id="pvCastStop">Zatrzymaj</button>
+            </div>
+        </div>
+
+        
+                <div class="pv-next-ep hidden" id="pvNextEp">
+            <span class="pv-next-ep-count" id="pvNextEpCount">5</span>
+            <span>Następny odcinek za <strong id="pvNextEpSec">5</strong>s</span>
+            <button class="pv-next-ep-go" id="pvNextEpGo">Przejdź teraz</button>
+            <button class="pv-next-ep-cancel" id="pvNextEpCancel">✕</button>
+        </div>
+        
+    </div>
+</div>
+
+<script src="/vendor/shaka-player/shaka-player.ui.js?v=1785253831"></script>
+<script>
+(function () {
+    document.addEventListener('contextmenu', e => e.preventDefault(), true);
+
+    /* ── config (server-rendered) ────────────────────────────────────────*/
+    const VIDEO_SLUG   = "diuna-proroctwo-dune-prophecy";
+    const EP_SEZON     = 1;
+    const EP_ODCINEK   = 1;
+    const SAVED_POS    = 0;
+    const DURATION_SEC = null;
+    const LOGGED_IN    = false;
+    const VIDEO_TITLE  = "Diuna: Proroctwo";
+        const POSTER_URL   = "\/images\/posters\/diuna-proroctwo-dune-prophecy.jpg";
+    
+    const SOURCES      = [{"uuid":"a5d16d8f-e835-41bb-81b4-fb9d2ae69c26","label":"Player bez limitu","quality":null,"mediaType":"video","contentType":"video\/mp4","langKey":"lektor","langLabel":"Lektor"},{"uuid":"9f6abea2-9b51-4ea8-9fbe-ba96efaddfda","label":"Player bez limitu","quality":"720p","mediaType":"video","contentType":"video\/mp4","langKey":"lektor","langLabel":"Lektor"},{"uuid":"9f6abea2-9b51-4ea8-9fbe-ba96efaddfda","label":"Player z reklamami","quality":"720p","mediaType":"iframe","contentType":"video\/mp4","langKey":"lektor","langLabel":"Lektor","variant":"original"},{"uuid":"5a29506f-fe70-4782-b31a-c1d297acb61b","label":"Player bez limitu","quality":"720p","mediaType":"video","contentType":"video\/mp4","langKey":"napisy","langLabel":"Napisy PL"},{"uuid":"5a29506f-fe70-4782-b31a-c1d297acb61b","label":"Player z reklamami","quality":"720p","mediaType":"iframe","contentType":"video\/mp4","langKey":"napisy","langLabel":"Napisy PL","variant":"original"},{"uuid":"9075324c-38b3-4aea-baf7-88bba7787eaa","label":"Player bez limitu","quality":"720p","mediaType":"video","contentType":"video\/mp4","langKey":"lektor","langLabel":"Lektor"},{"uuid":"9075324c-38b3-4aea-baf7-88bba7787eaa","label":"Player z reklamami","quality":"720p","mediaType":"iframe","contentType":"video\/mp4","langKey":"lektor","langLabel":"Lektor","variant":"original"},{"uuid":"3147341a-929c-4e07-a4ab-5fa453d841bd","label":"Player bez limitu","quality":"Wysoka","mediaType":"video","contentType":"video\/mp4","langKey":"lektor","langLabel":"Lektor"},{"uuid":"3147341a-929c-4e07-a4ab-5fa453d841bd","label":"Player z reklamami","quality":"Wysoka","mediaType":"iframe","contentType":"video\/mp4","langKey":"lektor","langLabel":"Lektor","variant":"original"},{"uuid":"42a8edf2-50d6-43e0-b1ee-1708052ae058","label":"Player bez limitu","quality":"Wysoka","mediaType":"video","contentType":"video\/mp4","langKey":"lektor","langLabel":"Lektor"},{"uuid":"42a8edf2-50d6-43e0-b1ee-1708052ae058","label":"Player z reklamami","quality":"Wysoka","mediaType":"iframe","contentType":"video\/mp4","langKey":"lektor","langLabel":"Lektor","variant":"original"},{"uuid":"0bc063f6-a6e0-482c-a3cf-17fb0fbc674c","label":"Player bez limitu","quality":"720p","mediaType":"video","contentType":"video\/mp4","langKey":"napisy","langLabel":"Napisy PL"},{"uuid":"0bc063f6-a6e0-482c-a3cf-17fb0fbc674c","label":"Player z reklamami","quality":"720p","mediaType":"iframe","contentType":"video\/mp4","langKey":"napisy","langLabel":"Napisy PL","variant":"original"},{"uuid":"8a798d12-ce64-44ee-b2da-d5d9f14f5069","label":"Player z reklamami","quality":"720p","mediaType":"iframe","contentType":"video\/mp4","langKey":"lektor","langLabel":"Lektor"},{"uuid":"3eb5771a-df15-4d3d-bf39-d8cbd72482ce","label":"Player z reklamami","quality":"720p","mediaType":"iframe","contentType":"video\/mp4","langKey":"lektor","langLabel":"Lektor"},{"uuid":"f333dd2e-d491-431a-a8a2-5897253133ca","label":"Player z reklamami","quality":"720p","mediaType":"iframe","contentType":"video\/mp4","langKey":"lektor","langLabel":"Lektor"},{"uuid":"4d78b58b-a461-4e8b-9fd2-d8395d6b8b0f","label":"Player z reklamami","quality":"720p","mediaType":"iframe","contentType":"video\/mp4","langKey":"lektor","langLabel":"Lektor"},{"uuid":"c215a4ee-50f8-4330-ae90-b78d5e1ab04d","label":"Player z reklamami","quality":"Wysoka","mediaType":"iframe","contentType":"video\/mp4","langKey":"lektor","langLabel":"Lektor"},{"uuid":"089cb524-f063-4e64-92c0-f1665de689bc","label":"Player z reklamami","quality":"Wysoka","mediaType":"iframe","contentType":"video\/mp4","langKey":"lektor","langLabel":"Lektor"},{"uuid":"90651c04-f0e0-4fc8-904b-e491649c86de","label":"Player z reklamami","quality":"Wysoka","mediaType":"iframe","contentType":"video\/mp4","langKey":"lektor","langLabel":"Lektor"},{"uuid":"0fc4953c-7650-4f2b-9e87-d83a183d0781","label":"Player z reklamami","quality":"Wysoka","mediaType":"iframe","contentType":"video\/mp4","langKey":"lektor","langLabel":"Lektor"},{"uuid":"47ddec72-1733-412d-a8d7-be5e81112725","label":"Player z reklamami","quality":"Wysoka","mediaType":"iframe","contentType":"video\/mp4","langKey":"lektor","langLabel":"Lektor"}];
+    const NEXT_SEZON   = 1;
+    const NEXT_ODCINEK = 2;
+
+    /* ── state ───────────────────────────────────────────────────────────*/
+    let shakaPlayer   = null;
+    let isPlaying     = false;
+    let saveTimer     = null;
+    let seekOnLoad    = SAVED_POS;
+    let activeSrc     = SOURCES[0] ?? null;
+    let playerLoaded  = false;
+    let nextEpShown     = false;
+    let nextEpTimer     = null;
+    let nextEpCountdown = 5;
+
+    /* ── elements ────────────────────────────────────────────────────────*/
+    const vid          = document.getElementById('pvVideo');
+    const shakaWrap    = document.getElementById('pvShakaWrap');
+    const iframeWrap   = document.getElementById('pvIframeWrap');
+    const iframe       = document.getElementById('pvIframe');
+    const placeholder  = document.getElementById('pvPlaceholder');
+    const castBtn      = document.getElementById('pvCastBtn');
+    const castOverlay  = document.getElementById('pvCastOverlay');
+    const castDevEl    = document.getElementById('pvCastDevice');
+    const castStop     = document.getElementById('pvCastStop');
+    const castLocal    = document.getElementById('pvCastLocal');
+    const continueBar  = document.getElementById('pvContinue');
+    const continuePos  = document.getElementById('pvContinuePos');
+    const continueFill = document.getElementById('pvContinueFill');
+    const btnResume    = document.getElementById('pvBtnResume');
+    const btnDismiss   = document.getElementById('pvBtnDismiss');
+    const nextEpBanner    = document.getElementById('pvNextEp');
+    const nextEpCount     = document.getElementById('pvNextEpCount');
+    const nextEpSec       = document.getElementById('pvNextEpSec');
+    const nextEpGo        = document.getElementById('pvNextEpGo');
+    const nextEpCancel    = document.getElementById('pvNextEpCancel');
+    const topProgress     = document.getElementById('pvTopProgress');
+    const topProgressFill = document.getElementById('pvTopProgressFill');
+
+    /* ── helpers ─────────────────────────────────────────────────────────*/
+    function fmtTime(s) {
+        s = Math.floor(s);
+        const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+        return h > 0
+            ? h + ':' + String(m).padStart(2,'0') + ':' + String(sec).padStart(2,'0')
+            : m + ':' + String(sec).padStart(2,'0');
+    }
+
+    /* ── continue banner ─────────────────────────────────────────────────*/
+    if (SAVED_POS > 0) {
+        if (continuePos) continuePos.textContent = fmtTime(SAVED_POS);
+        if (continueFill && DURATION_SEC)
+            continueFill.style.width = Math.min(100, SAVED_POS / DURATION_SEC * 100) + '%';
+    }
+
+    /* ── watch session (active viewer tracking) ─────────────────────────*/
+    const TAB_ID = (() => {
+        let id = sessionStorage.getItem('watchTabId');
+        if (!id) { id = crypto.randomUUID(); sessionStorage.setItem('watchTabId', id); }
+        return id;
+    })();
+
+    let watchPingTimer = null;
+
+    function pingWatch() {
+        const body = { tabId: TAB_ID, videoSlug: VIDEO_SLUG };
+        if (EP_SEZON !== null) { body.sezon = EP_SEZON; body.odcinek = EP_ODCINEK; }
+        fetch('/api/watch/ping', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify(body)
+        }).catch(() => {});
+    }
+
+    function startWatchPing() {
+        if (watchPingTimer) return;
+        pingWatch();
+        watchPingTimer = setInterval(pingWatch, 30000);
+    }
+
+    /* ── progress saving ─────────────────────────────────────────────────*/
+    function saveProgress() {
+        if (!LOGGED_IN || !isPlaying) return;
+        const pos = Math.floor(vid.currentTime || 0);
+        const dur = Math.floor(vid.duration || DURATION_SEC || 0);
+        const body = { videoSlug: VIDEO_SLUG, position: pos, duration: dur };
+        if (EP_SEZON !== null) { body.sezon = EP_SEZON; body.odcinek = EP_ODCINEK; }
+        fetch('/api/progress', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify(body)
+        }).catch(() => {});
+    }
+
+    function startSaving() {
+        isPlaying = true;
+        if (saveTimer) clearInterval(saveTimer);
+        saveTimer = setInterval(saveProgress, 5000);
+    }
+
+    /* ── next episode countdown ──────────────────────────────────────────*/
+    function goNextEp() {
+        window.parent.postMessage({ type: 'nextEpisode', sezon: NEXT_SEZON, odcinek: NEXT_ODCINEK }, '*');
+    }
+
+    function tickNextEp() {
+        nextEpTimer = setInterval(() => {
+            nextEpCountdown--;
+            if (nextEpCount) nextEpCount.textContent = nextEpCountdown;
+            if (nextEpSec)   nextEpSec.textContent   = nextEpCountdown;
+            if (nextEpCountdown <= 0) {
+                clearInterval(nextEpTimer);
+                goNextEp();
+            }
+        }, 1000);
+    }
+
+    function showNextEpBanner() {
+        if (!nextEpBanner || nextEpShown || NEXT_SEZON === null) return;
+        nextEpShown = true;
+        nextEpCountdown = 5;
+        nextEpBanner.classList.remove('hidden');
+        if (nextEpCount) nextEpCount.textContent = nextEpCountdown;
+        if (nextEpSec)   nextEpSec.textContent   = nextEpCountdown;
+        tickNextEp();
+    }
+
+    function pauseNextEpCountdown() {
+        if (nextEpTimer) { clearInterval(nextEpTimer); nextEpTimer = null; }
+    }
+
+    function resumeNextEpCountdown() {
+        if (!nextEpShown || !nextEpBanner || nextEpBanner.classList.contains('hidden')) return;
+        if (nextEpTimer) return;
+        tickNextEp();
+    }
+
+    function checkNextEp() {
+        if (NEXT_SEZON === null || nextEpShown) return;
+        const dur = vid.duration || 0;
+        const cur = vid.currentTime || 0;
+        if (dur > 0 && (dur - cur) <= 5) showNextEpBanner();
+    }
+
+    function onTimeUpdate() {
+        checkNextEp();
+        if (topProgressFill && vid.duration > 0) {
+            topProgressFill.style.width = (vid.currentTime / vid.duration * 100).toFixed(2) + '%';
+        }
+    }
+
+    if (nextEpGo)     nextEpGo.addEventListener('click', goNextEp);
+    if (nextEpCancel) nextEpCancel.addEventListener('click', () => {
+        clearInterval(nextEpTimer);
+        nextEpShown = true;
+        if (nextEpBanner) nextEpBanner.classList.add('hidden');
+    });
+
+    ['fullscreenchange', 'webkitfullscreenchange'].forEach(evt => {
+        document.addEventListener(evt, () => {
+            const fe = document.fullscreenElement || document.webkitFullscreenElement;
+            const pvPlayer = document.getElementById('pvPlayer');
+            if (fe) {
+                if (nextEpBanner && !fe.contains(nextEpBanner)) fe.appendChild(nextEpBanner);
+                if (topProgress && !fe.contains(topProgress)) {
+                    fe.appendChild(topProgress);
+                    topProgress.style.display = 'block';
+                }
+            } else {
+                if (nextEpBanner && pvPlayer && !pvPlayer.contains(nextEpBanner)) pvPlayer.appendChild(nextEpBanner);
+                if (topProgress) {
+                    topProgress.style.display = 'none';
+                    if (pvPlayer && !pvPlayer.contains(topProgress)) pvPlayer.appendChild(topProgress);
+                }
+            }
+        });
+    });
+
+    /* ── Shaka init ──────────────────────────────────────────────────────*/
+    function registerSkipButton(name, delta, svg, label) {
+        class SkipButton extends shaka.ui.Element {
+            constructor(parent, controls) {
+                super(parent, controls);
+                this.button_ = document.createElement('button');
+                this.button_.className = 'pv-skip-btn';
+                this.button_.type = 'button';
+                this.button_.setAttribute('aria-label', label);
+                this.button_.title = label;
+                this.button_.innerHTML = svg;
+                this.parent.appendChild(this.button_);
+                this.eventManager.listen(this.button_, 'click', () => {
+                    if (!this.controls.isOpaque()) return;
+                    const max = isFinite(vid.duration) ? vid.duration : Infinity;
+                    vid.currentTime = Math.max(0, Math.min(max, vid.currentTime + delta));
+                });
+            }
+        }
+        class Factory {
+            create(rootElement, controls) { return new SkipButton(rootElement, controls); }
+        }
+        shaka.ui.Controls.registerElement(name, new Factory());
+    }
+
+    /* Przytrzymanie palca na lewej/prawej części ekranu = wielokrotne ±10 s.
+       Krótkie dotknięcia (podwójne) nadal obsługuje Shaka (tapSeekDistance). */
+    function setupHoldToSeek(container) {
+        const HOLD_MS = 450, REPEAT_MS = 500;
+        const toast = document.createElement('div');
+        toast.className = 'pv-seek-toast';
+        container.appendChild(toast);
+        let toastT = null, total = 0;
+
+        function bind(sel, dir) {
+            const zone = container.querySelector(sel);
+            if (!zone) return;
+            let holdT = null, repT = null, held = false;
+            const step = () => {
+                const max = isFinite(vid.duration) ? vid.duration : Infinity;
+                vid.currentTime = Math.max(0, Math.min(max, vid.currentTime + dir * 10));
+                total += dir * 10;
+                toast.textContent = (total > 0 ? '+' : '') + total + ' s';
+                toast.style.opacity = '1';
+                zone.parentNode.appendChild(toast);
+            };
+            const stop = e => {
+                clearTimeout(holdT); clearInterval(repT); holdT = repT = null;
+                if (held) {
+                    if (e && e.cancelable) e.preventDefault();
+                    if (e) e.stopImmediatePropagation(); // nie licz jako tap w Shace
+                    held = false;
+                    clearTimeout(toastT);
+                    toastT = setTimeout(() => { toast.style.opacity = '0'; total = 0; }, 600);
+                }
+            };
+            zone.addEventListener('touchstart', () => {
+                held = false;
+                holdT = setTimeout(() => {
+                    held = true; total = 0;
+                    step();
+                    repT = setInterval(step, REPEAT_MS);
+                }, HOLD_MS);
+            }, { passive: true, capture: true });
+            zone.addEventListener('touchmove', () => { if (!held) { clearTimeout(holdT); } }, { passive: true, capture: true });
+            zone.addEventListener('touchend', stop, { capture: true });
+            zone.addEventListener('touchcancel', stop, { capture: true });
+            zone.addEventListener('contextmenu', e => e.preventDefault());
+        }
+        bind('.shaka-hidden-rewind-container', -1);
+        bind('.shaka-hidden-fast-forward-container', 1);
+    }
+
+    function buildShakaPlayer() {
+        shaka.polyfill.installAll();
+
+        const svgBack = '<svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M12 5V1L7 6l5 5V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z"/><text x="12" y="16.5" text-anchor="middle" font-size="7.5" font-weight="700" fill="currentColor">10</text></svg>';
+        const svgFwd  = '<svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M12 5V1l5 5-5 5V7a6 6 0 1 0 6 6h2a8 8 0 1 1-8-8z"/><text x="12" y="16.5" text-anchor="middle" font-size="7.5" font-weight="700" fill="currentColor">10</text></svg>';
+        registerSkipButton('pv_rewind',  -10, svgBack, 'Cofnij 10 s');
+        registerSkipButton('pv_forward',  10, svgFwd,  'Przewiń 10 s do przodu');
+
+        if (!shaka.Player.isBrowserSupported()) return;
+
+        shakaPlayer = new shaka.Player(vid);
+
+        shakaPlayer.getNetworkingEngine().registerRequestFilter((type, req) => {
+            req.allowCrossSiteCredentials = true;
+        });
+
+        const ui = new shaka.ui.Overlay(shakaPlayer, document.getElementById('pvShakaContainer'), vid);
+        ui.configure({
+            controlPanelElements: ['play_pause', 'pv_rewind', 'pv_forward', 'time_and_duration', 'spacer', 'mute', 'volume', 'fullscreen', 'overflow_menu'],
+            overflowMenuButtons: ['quality', 'language', 'captions'],
+            addBigPlayButton: false,
+            enableKeyboardPlaybackControls: true,
+            keyboardSeekDistance: 10,
+            seekBarColors: {
+                base:     'rgba(255,255,255,0.22)',
+                buffered: 'rgba(255,255,255,0.48)',
+                played:   'rgb(229,9,20)',
+            },
+        });
+
+        ui.configure({ tapSeekDistance: 10 });
+        setupHoldToSeek(document.getElementById('pvShakaContainer'));
+
+        shakaPlayer.addEventListener('error', e => console.error('[Shaka]', e.detail));
+
+        vid.addEventListener('playing', startSaving);
+        vid.addEventListener('playing', resumeNextEpCountdown);
+        vid.addEventListener('pause',   saveProgress);
+        vid.addEventListener('pause',   pauseNextEpCountdown);
+        vid.addEventListener('timeupdate', onTimeUpdate);
+    }
+
+    /* ── fetch URL and load ──────────────────────────────────────────────*/
+    function loadSource(src, seekTo) {
+        return fetch('/api/player/url/' + src.uuid + (src.variant === 'original' ? '?original=1' : ''), { credentials: 'same-origin' })
+            .then(r => r.ok ? r.json() : Promise.reject(r.status))
+            .then(data => {
+                placeholder.classList.add('hidden');
+                if (continueBar) continueBar.classList.add('hidden');
+
+                if (src.mediaType === 'video' && shakaPlayer) {
+                    shakaWrap.classList.add('visible');
+                    iframeWrap.classList.remove('visible');
+                    return shakaPlayer.load(data.url).then(() => {
+                        if (seekTo > 0) vid.currentTime = seekTo;
+                        vid.play().catch(() => {});
+                    });
+                } else {
+                    iframeWrap.classList.add('visible');
+                    shakaWrap.classList.remove('visible');
+                    iframe.src = seekTo > 0
+                        ? data.url + (data.url.includes('?') ? '&' : '?') + 't=' + Math.floor(seekTo)
+                        : data.url;
+                    isPlaying = true;
+                }
+            })
+            .catch(err => console.error('[Player] load error', err));
+    }
+
+    /* ── placeholder click ───────────────────────────────────────────────*/
+    placeholder.addEventListener('click', () => {
+        const seek = seekOnLoad;
+        seekOnLoad = 0;
+        playerLoaded = true;
+        startWatchPing();
+        loadSource(activeSrc, seek);
+    });
+
+    /* ── language pills → player picker modal ────────────────────────────*/
+    const picker       = document.getElementById('pvPicker');
+    const pickerTitle  = document.getElementById('pvPickerTitle');
+    const pickerRows   = document.getElementById('pvPickerRows');
+    const pickerClose  = document.getElementById('pvPickerClose');
+
+    function closePicker() {
+        if (picker) picker.classList.remove('visible');
+    }
+
+    function choosePlayer(idx) {
+        activeSrc = SOURCES[idx];
+        document.querySelectorAll('.pv-lang-pill').forEach(p =>
+            p.classList.toggle('active', p.dataset.lang === activeSrc.langKey));
+        closePicker();
+
+        if (playerLoaded) {
+            loadSource(activeSrc, 0);
+        } else {
+            placeholder.click();
+        }
+    }
+
+    function openPicker(lang, label) {
+        pickerTitle.textContent = label;
+        pickerRows.innerHTML = '';
+        SOURCES.forEach((src, idx) => {
+            if (src.langKey !== lang) return;
+            const tr = document.createElement('tr');
+            if (src === activeSrc) tr.classList.add('active');
+
+            const tdName = document.createElement('td');
+            tdName.textContent = src.label;
+            const tdQuality = document.createElement('td');
+            tdQuality.className = 'pv-picker-quality';
+            tdQuality.textContent = src.quality || '—';
+            const tdAction = document.createElement('td');
+            const btn = document.createElement('button');
+            btn.className = 'pv-picker-play';
+            btn.textContent = src === activeSrc && playerLoaded ? 'Odtwarzany' : 'Odtwórz';
+            tdAction.appendChild(btn);
+
+            tr.append(tdName, tdQuality, tdAction);
+            tr.addEventListener('click', () => choosePlayer(idx));
+            pickerRows.appendChild(tr);
+        });
+        picker.classList.add('visible');
+    }
+
+    document.querySelectorAll('.pv-lang-pill').forEach(pill => {
+        pill.addEventListener('click', () => openPicker(pill.dataset.lang, pill.dataset.label));
+    });
+
+    if (picker) {
+        pickerClose.addEventListener('click', closePicker);
+        picker.addEventListener('click', e => { if (e.target === picker) closePicker(); });
+        document.addEventListener('keydown', e => { if (e.key === 'Escape') closePicker(); });
+    }
+
+    /* ── continue / dismiss ──────────────────────────────────────────────*/
+    if (btnResume) {
+        btnResume.addEventListener('click', () => {
+            seekOnLoad = SAVED_POS;
+            placeholder.click();
+        });
+    }
+    if (btnDismiss) {
+        btnDismiss.addEventListener('click', () => {
+            if (continueBar) continueBar.classList.add('hidden');
+            seekOnLoad = 0;
+        });
+    }
+
+    /* ── Chromecast ──────────────────────────────────────────────────────*/
+    function showCastError(msg) {
+        const existing = document.querySelector('.pv-toast');
+        if (existing) existing.remove();
+        const t = document.createElement('div');
+        t.className = 'pv-toast';
+        t.textContent = msg;
+        document.getElementById('pvPlayer').appendChild(t);
+        setTimeout(() => { t.classList.add('fade'); setTimeout(() => t.remove(), 500); }, 4000);
+    }
+
+    function showCastOverlay(deviceName) {
+        if (castDevEl) castDevEl.textContent = deviceName || 'telewizor';
+        if (castOverlay) castOverlay.classList.add('visible');
+        if (isPlaying) vid.pause();
+    }
+
+    function hideCastOverlay() {
+        if (castOverlay) castOverlay.classList.remove('visible');
+    }
+
+    function getCastMediaUrl() {
+        if (!activeSrc) return Promise.resolve(null);
+        return fetch('/api/player/cast-url/' + activeSrc.uuid + (activeSrc.variant === 'original' ? '?original=1' : ''), { credentials: 'same-origin' })
+            .then(r => r.ok ? r.json() : Promise.reject())
+            .then(data => data.url)
+            .catch(() => null);
+    }
+
+    function sendToChromecast(session) {
+        const pos = Math.floor(vid.currentTime || 0);
+        const deviceName = session.getCastDevice().friendlyName;
+
+        showCastOverlay(deviceName);
+
+        getCastMediaUrl().then(mediaUrl => {
+            if (!mediaUrl) {
+                hideCastOverlay();
+                showCastError('Nie udało się pobrać URL streamu');
+                return;
+            }
+
+            const contentType = activeSrc?.contentType ?? 'video/mp4';
+            const mediaInfo = new chrome.cast.media.MediaInfo(mediaUrl, contentType);
+            mediaInfo.streamType = chrome.cast.media.StreamType.BUFFERED;
+
+            const meta = new chrome.cast.media.MovieMediaMetadata();
+            meta.title = VIDEO_TITLE;
+            if (POSTER_URL) meta.images = [new chrome.cast.Image(POSTER_URL)];
+            mediaInfo.metadata = meta;
+
+            const req = new chrome.cast.media.LoadRequest(mediaInfo);
+            if (pos > 0) req.currentTime = pos;
+
+            session.loadMedia(req).then(
+                () => { /* overlay already shown */ },
+                err  => {
+                    console.error('[Cast] loadMedia error', err);
+                    hideCastOverlay();
+                    showCastError('TV nie może odtworzyć tego materiału (' + (err.description || err.code || err) + ')');
+                }
+            );
+        }).catch(err => {
+            console.error('[Cast] getCastMediaUrl error', err);
+            hideCastOverlay();
+            showCastError('Błąd połączenia z serwerem');
+        });
+    }
+
+    function initCast() {
+        const ctx = cast.framework.CastContext.getInstance();
+        ctx.setOptions({
+            receiverApplicationId: chrome.cast.media.DEFAULT_MEDIA_RECEIVER_APP_ID,
+            autoJoinPolicy: chrome.cast.AutoJoinPolicy.ORIGIN_SCOPED,
+        });
+
+        if (castBtn) castBtn.style.display = 'block';
+
+        ctx.addEventListener(cast.framework.CastContextEventType.SESSION_STATE_CHANGED, event => {
+            const SS = cast.framework.SessionState;
+            if (event.sessionState === SS.SESSION_STARTED) {
+                sendToChromecast(ctx.getCurrentSession());
+            } else if (event.sessionState === SS.SESSION_RESUMED) {
+                showCastOverlay(ctx.getCurrentSession()?.getCastDevice()?.friendlyName);
+            } else if (event.sessionState === SS.SESSION_ENDED || event.sessionState === SS.NO_SESSION) {
+                hideCastOverlay();
+                const castPos = ctx.getCurrentSession?.()?.getMediaSession?.()?.getEstimatedTime?.() ?? 0;
+                if (castPos > 0 && vid) {
+                    vid.currentTime = castPos;
+                    vid.play().catch(() => {});
+                }
+            }
+        });
+    }
+
+    if (castStop) {
+        castStop.addEventListener('click', () => {
+            cast.framework.CastContext.getInstance().endCurrentSession(true);
+        });
+    }
+    if (castLocal) {
+        castLocal.addEventListener('click', () => {
+            const session  = cast.framework.CastContext.getInstance().getCurrentSession();
+            const castPos  = session?.getMediaSession?.()?.getEstimatedTime?.() ?? 0;
+            hideCastOverlay();
+            if (castPos > 0 && vid) { vid.currentTime = castPos; vid.play().catch(() => {}); }
+            cast.framework.CastContext.getInstance().endCurrentSession(false);
+        });
+    }
+
+    document.addEventListener('castReady', initCast);
+    if (window.cast && window.cast.framework) initCast();
+
+    /* ── save on leave ───────────────────────────────────────────────────*/
+    window.addEventListener('beforeunload', () => {
+        saveProgress();
+        navigator.sendBeacon('/api/watch/leave', JSON.stringify({ tabId: TAB_ID }));
+    });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) saveProgress(); });
+
+    /* ── bootstrap ───────────────────────────────────────────────────────*/
+    buildShakaPlayer();
+})();
+</script>
+
+
+</body>
+</html>

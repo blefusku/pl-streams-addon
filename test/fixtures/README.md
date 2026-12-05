@@ -71,6 +71,7 @@ Recorded on 2026-12-04 with plain `fetch` (no cookies, desktop Chrome User-Agent
 | `kvs-embed-fsst-1010570.html` | `GET https://fsst.online/embed/1010570/` (seriale.vip, Diuna 2021), 301 → `https://incvideo1.online/embed/1010570/` | KVS player, 4 identical `new Playerjs({… file:"[360p]…,[720p]…"})` blocks; `get_file` URLs |
 | `kvs-embed-fsst-1084779-nolabel.html` | `GET https://fsst.online/embed/1084779/` (Patrz jak kręcą), 301 → incvideo1.online | `file:` is one URL without a `[label]` (`…_360p.mp4/`) |
 | `kvs-embed-secvideo1-1099721.html` | `GET https://secvideo1.online/embed/1099721/` (The Handmaid's Tale S01E01), 200 without a redirect | `[360p]`, `[720p]`, `[1080p]` (the 1080p file has no suffix: `{id}.mp4`) |
+| `streamtape-embed-200.html` | `GET https://streamtape.com/e/DMVMLDzWxmSkeKv` (filman, Zupa nic 2021), recorded 2026-12-05 | decoy `#ideoolink`/`#botlink`/`#robotlink` in the HTML, then the scripts that set them: `'//streamtape.com/get_video?id=' + ('xyza{id}&expires=…&ip=…&token=…').substring(4)`; the `ip=` value → `0` |
 
 ## obejrzyj/
 
@@ -188,3 +189,64 @@ a wrong key gives 403; body `{"queries":[{"indexUid":"movies-v2","q":…},{"inde
 | `episode-wodogrzmoty-male-1-1.html` | `GET /bajki/wodogrzmoty-male/1/1/` | `TVEpisode` without a TMDB link; iframe `bysesukior.com/e/38h0krrff44k` |
 | `series-dexter.html` | `GET /seriale/dexter/` | JSON-LD `TVSeries`, `sameAs` TMDB `tv/1405` |
 | `episode-dexter-1-1.html` | `GET /seriale/dexter/1/1/` | iframe `bysesukior.com/e/wewhpxkxt9qf` |
+
+## cda/
+
+Recorded 2026-12-05 from this Mac with Python `urllib` (desktop Chrome UA, header `Accept: application/vnd.cda.public+json`:
+without it the API answers 401). Search: `GET https://api.cda.pl/video/search?query={q}&page=1&limit=40`; video:
+`GET https://api.cda.pl/video/{id}`. Trimmed: search hits lose `thumb`; videos lose `description`, `actors`, `author`,
+thumbnails, `tags`, `markers`, `ads`, `imdb`, `parental_guide` and `view` (a view-tracking `ts`/`key`). Scrubbed: the
+secure-link token and expiry in stream URLs → `REDACTED/0`.
+
+| File | Request | What it shows |
+|---|---|---|
+| `search-sami-swoi-1967.json` | search `Sami swoi 1967` | 5 free full uploads (480p–1080p, titles like `Sami. Swoi. 1967`, `Sami Swoi (1967) [Film PL]`, `Sami swoi-1967-film fabularny-(wersja oryginalna czarno-biała)`), a 36 s `#SHORTS`, premium films (`premium: true`, `premium_free: false`) |
+| `search-seksmisja-1984.json` | search `Seksmisja 1984` | no match: `Seksmisja 2020 (parodia)` (237 s) and a `premium_free` film with another title |
+| `search-kiler-1997.json` | search `Kiler 1997` | no match: Kiler (1997) is not a free upload; `Killer per caso … (1997)- lektor`, `Serial Killer Wives - S01E04`, premium films |
+| `search-ranczo-leny-s01e02.json` | search `Ranczo Leny S01E02` | one hit `Ranczo leny (S1E2) - Nie oddam mistrala` (the API matches `S01E02` to `S1E2`) |
+| `video-14672518e7-200.json` | video `14672518e7` (Sami swoi) | free upload: `qualities[].file` empty, `quality_adaptive.manifest_h264_hls` = HLS master with 360p–1080p |
+| `video-247605896-200.json` | video `247605896` (Pod dnem) | `premium: true`, `premium_free: true`: HLS master and mp4 `qualities[].file` both open |
+| `video-212658219a-200.json` | video `212658219a` (Dzień sąsiada) | premium only: `quality_adaptive: null`, every `qualities[].file` empty |
+| `video-999999999zz-404.json` | video `999999999zz` | HTTP 404 `{"error":"video_not_found","error_code":9040}` |
+
+## ogladaj/
+
+Recorded 2026-12-05 from the Mac with curl (desktop Chrome User-Agent, no cookies; plain 200, no challenge). Search:
+`GET https://ogladaj.cc/index.php?do=search&subaction=search&story={q}` (DLE; matches substrings, also in hidden fields that
+hold the IMDb and TMDB ids). Search pages are trimmed to `#dle-content` up to `<footer`, film pages from `full-k1no_title` to
+`page__player-bottom`. No personal data in the bodies.
+
+| File | Request | What it shows |
+|---|---|---|
+| `search-tt15239678.html` | `story=tt15239678` | one card: `Diuna  Część druga` `/film/542-diuna-cz-druga.html`, year tag `2024` |
+| `search-tt6263850.html` | `story=tt6263850` | one card: Deadpool & Wolverine `/film/239-…` |
+| `search-tt31227572.html` | `story=tt31227572` | one card: Predator: Strefa zagrożenia `/film/2316-…` |
+| `search-1276722.html` | `story=1276722` (TMDB id) | one card `/film/3301-…`, whose page names the TMDB id, not an IMDb id |
+| `search-27205.html` | `story=27205` (TMDB id of Inception) | substring hit in a hidden field: Pszczelarz (another film) |
+| `search-9360.html` | `story=9360` (TMDB id of Anaconda 1997) | 6 unrelated cards (substring hits, e.g. `tt31939360`) |
+| `search-empty.html` | `story=tt1375666` (Inception, not on the site) | no cards |
+| `film-542-diuna-czesc-druga.html` | `GET /film/542-diuna-cz-druga.html` | tabs `Mono`, `Dubbing`, `EN`: two `csst.online/embed/{id}/` and `autoembed.pro/embed/movie/tt15239678`; `lek` Lektor, Dubbing |
+| `film-239-deadpool-wolverine.html` | `GET /film/239-deadpool-wolverine.html` | tabs `Vito` (`player.xn--ogldaj-y0a.com`, DNS does not resolve), `Mono` csst.online, `Dubbing` fsst.online, `EN` |
+| `film-2316-predator-strefa-zagrozenia.html` | `GET /film/2316-predator-strefa-zagroenia.html` | `lek` `Lektor AI cam`, no `hd` field |
+| `film-3301-posluchaj-co-chce-ci-powiedziec.html` | `GET /film/3301-posuchaj-co-chc-ci-powiedzie.html` | `autoembed.pro/embed/movie/1276722` (TMDB id), Polish film |
+| `film-487-pszczelarz.html` | `GET /film/487-pszczelarz.html` | `autoembed` names tt15314262 |
+| `film-3408-bordo.html`, `film-3164-stan-wyjatkowy.html`, `film-3111-droga-mleczna.html` | the first three `story=9360` hits | each names another IMDb id |
+
+## maxvod/
+
+Recorded on 2026-12-05 from this Mac with Node `fetch` (desktop Chrome User-Agent, `Referer: https://maxvod.tv/`, no
+cookies, `redirect: 'manual'`). Pages are kept whole (no session data in them: `LOGGED_IN = false`). Without a maxvod
+Referer `/player/…` and `/player/play/…` answer 302 to `/login`.
+
+| File | Request | What it shows |
+|---|---|---|
+| `search-diuna.html` | `GET /search?q=Diuna` | 4 movie and 2 series cards; `/movie/diuna-dune-1984` is the 2021 film (card year `2021`, the slug lies), `Diuna 3D / Dune 3D` 1984 |
+| `search-dune.html` | `GET /search?q=Dune` | substring search: the same Diuna cards plus `Ładunek…` titles |
+| `search-diuna-proroctwo.html` | `GET /search?q=Diuna%3A%20Proroctwo` | one series card `Diuna: Proroctwo` (no original title in `alt`), year 2024 |
+| `search-no-results.html` | `GET /search?q=Qwxzv%20Plorkt` | `Brak wyników`, no cards |
+| `movie-diuna-dune-1984.html` | `GET /movie/diuna-dune-1984` | movie page: `imdb.com/title/tt1160419`, year `bi-calendar3` 2021 (series pages name no IMDb id) |
+| `player-diuna-dune-1984.html` | `GET /player/diuna-dune-1984` | `const SOURCES` with 2 `video` (own CDN) and 7 `iframe` sources, `langKey` `polski`/`lektor`, quality `1080p`/`HD` |
+| `player-diuna-proroctwo-s1e2.html` | `GET /player/series/diuna-proroctwo-dune-prophecy?sezon=1&odcinek=2` | `EP_SEZON = 1; EP_ODCINEK = 2`, 15 iframe sources (`variant: original` among them), `lektor`/`napisy`, quality `720p`/`Wysoka` |
+| `player-diuna-proroctwo-s9e9.html` | same with `sezon=9&odcinek=9` | an episode the series lacks: the page serves S01E01 (`EP_SEZON = 1; EP_ODCINEK = 1`) |
+| `play-locations.json` | `GET /player/play/{uuid}[?original=1]` for every iframe source of the two player pages | path → 302 `Location`: voe.sx, streamlyplayero.online, bysezoxexe.com, doodstream.com, myvidplay.com, vidmoly.net, lulustream.com, luluvdo.com, vidara.to, savefiles.com, veev.to, each with maxvod's `md5`/`expires` query |
+| `throttle-429.html` | ~50 `/player/play/…` requests in 3 s | throttle page `Zbyt wiele żądań`: HTTP 429, `Retry-After: 10` (lifted after 10 s) |

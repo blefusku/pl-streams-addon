@@ -61,12 +61,15 @@ sites.
 
 | Site | Notes |
 |---|---|
-| zaluknij.cc | behind Cloudflare: the addon uses Byparr |
-| obejrzyj.to | |
-| seriale.vip | |
-| filman.cc | needs a free account, entered in the configurator |
 | bajeczki24.pl | |
+| cda.pl | free movies only (no premium); matched by the upload title |
+| filman.cc | needs a free account, entered in the configurator |
+| maxvod.tv | the site's own files are skipped (they need a Referer header) |
+| obejrzyj.to | |
+| ogladaj.cc | movies only; the same files as seriale.vip |
+| seriale.vip | |
 | vestroiakr.blogspot.com | |
+| zaluknij.cc | behind Cloudflare: the addon uses Byparr |
 
 ## 🎬 Video hostings
 
@@ -75,10 +78,10 @@ to MediaFlow Proxy.
 
 | Mode | Hostings | What you need |
 |---|---|---|
-| **Direct** (extractor in the addon) | Byse (incl. FileMoon), savefiles, vidara, vidneo, KVS (fsst.online, secvideo1.online) | the addon only |
-| **Via MediaFlow** | Voe, Doodstream, Vidmoly, Vidoza, Streamtape | addon + MediaFlow Proxy |
+| **Direct** (extractor in the addon) | Byse (incl. FileMoon), cda.pl, savefiles, Streamtape, vidara, vidneo, KVS (fsst.online, secvideo1.online) | the addon only |
+| **Via MediaFlow** | Voe, Doodstream, Vidmoly, Vidoza | addon + MediaFlow Proxy |
 
-Byse and KVS bind the stream URL to the IP that extracted it. On the home network the player plays such
+Byse, KVS and Streamtape bind the stream URL to the IP that extracted it. On the home network the player plays such
 a stream directly. Away from home (e.g. on LTE) the addon sends it through MediaFlow (variable
 `HOME_NETS`).
 
@@ -91,7 +94,7 @@ a stream directly. Away from home (e.g. on LTE) the addon sends it through Media
 3. The addon searches the chosen sites. For sites behind Cloudflare, Byparr solves the challenge and
    returns a cookie.
 4. The addon turns hosting links into stream URLs: (4a) itself or (4b) through MediaFlow.
-5. The addon returns the stream list within the time limit (default 4.5 s). Slow links, e.g. Byse,
+5. The addon returns the stream list within the time limit (default 5.5 s). Slow links, e.g. Byse,
    finish in the background and are ready on the next open.
 6. The player plays the stream (6a) from the hosting directly or (6b) through MediaFlow, which relays
    all the video traffic.
@@ -147,7 +150,7 @@ Tailscale). The addon is still not exposed to the internet. Know where the traff
 - **Video goes to the player, not through AIOStreams.** The player gets hosting URLs,
   `ADDON_PUBLIC_URL` (`/play`) and `MEDIAFLOW_PUBLIC_URL` from AIOStreams. The player must reach these
   addresses: at home through the LAN, away from home through the VPN.
-- **Away from home:** hostings via MediaFlow, and Byse and KVS (bound to the home IP), go from the
+- **Away from home:** hostings via MediaFlow, and Byse, KVS and Streamtape (bound to the home IP), go from the
   hosting to MediaFlow at home, then through the VPN to the phone. This traffic uses your upload.
 - **Proxy in AIOStreams:** if you turn it on, the video also goes through the VPS. The traffic then
   flows through the tunnel to the VPS and from the VPS to the player.
@@ -268,7 +271,24 @@ docker compose -f deploy/compose.yml -f deploy/compose.mediaflow.yml --env-file 
 > [!TIP]
 > In AIOStreams, add a custom addon and paste the manifest URL. Set its addon Timeout at least 500 ms
 > above the time limit from the configurator. Otherwise AIOStreams cuts the request and shows no PL
-> Streams streams.
+> Streams streams. Plain Stremio waits about 5 s: set the limit to 4500 ms there.
+
+> [!WARNING]
+> **PL Streams streams show up only after a refresh.** Cause: the AIOStreams Addon Fetching Strategy is
+> **Dynamic** with an exit condition shorter than the PL Streams response time, e.g.
+> `totalTimeTaken > 3500`. AIOStreams checks the condition after each addon responds. When the
+> condition is true, AIOStreams sends the list at once and skips the addons that did not respond yet.
+> The PL Streams result goes into the AIOStreams cache, so the next refresh shows it. The addon Timeout
+> does not help here: the exit condition ends the request earlier.
+>
+> Fixes (recommended first):
+>
+> 1. Add PL Streams to the exit condition, e.g. `totalTimeTaken > 3500 and 'PL Streams' in queriedAddons`.
+>    Use the addon name that AIOStreams shows.
+> 2. Choose a strategy that waits for all addons. Each request then takes as long as the slowest addon
+>    (at most its Timeout).
+> 3. Set the configurator time limit below the exit condition threshold. Slow sites (e.g. filman.cc)
+>    then do not return their streams in time.
 
 Stremio installs addons from outside `localhost` only from an HTTPS address. AIOStreams, Nuvio and
 WuPlay accept an `http` address with the local IP, e.g. `http://LAN_IP:7000`.

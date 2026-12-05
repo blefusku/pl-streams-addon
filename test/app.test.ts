@@ -605,7 +605,7 @@ test('configure page lists hostings from code, with MediaFlow', async () => {
   assert.match(html, /every hosting works/);
   assert.match(html, /voe\.sx<\/td><td>via MediaFlow<\/td><td><span class="ok">works/);
   assert.match(html, /savefiles\.com<\/td><td>direct/);
-  assert.doesNotMatch(html, /cda\.pl/);
+  assert.doesNotMatch(html, /lulustream\.com/);
   // IP-bound hostings (Byse, KVS): MediaFlow carries them outside the addon's network
   for (const h of ['byse', 'fsst\\.online', 'secvideo1\\.online']) assert.match(html, new RegExp(`${h}</td><td>direct</td><td><span class="ok">works</span> <small>outside the addon's network the stream goes through MediaFlow</small>`));
   assert.match(html, /savefiles\.com<\/td><td>direct<\/td><td><span class="ok">works<\/span><\/td>/);
@@ -627,10 +627,10 @@ test('configure page: CAM and AI versions unchecked by default, kept checked aft
   assert.match(camOnly, /name="cam" value="1" checked>[\s\S]*name="ai" value="1">/);
 });
 
-test('configure page: response time limit field shows 4500 by default, hint about AIOStreams; 8000 goes into the config, 7800 is rounded to 8000 (step 500), 20000 is clamped, 4500 and garbage are not stored', async () => {
+test('configure page: response time limit field shows 5500 by default, hint about AIOStreams; 8000 goes into the config, 7800 is rounded to 8000 (step 500), 20000 is clamped, 5500 and garbage are not stored', async () => {
   const { base } = await start();
-  assert.match(await page(base, '?lang=pl'), /<label>Limit czasu odpowiedzi \(ms\)<input type="number" name="timeoutMs" min="1000" max="12000" step="500" value="4500"><\/label><p>[^<]*AIOStreams[^<]*<\/p>/);
-  assert.match(await page(base, '?lang=en'), /<label>Response time limit \(ms\)<input type="number" name="timeoutMs"[^>]*value="4500"><\/label><p>[^<]*AIOStreams[^<]*<\/p>/);
+  assert.match(await page(base, '?lang=pl'), /<label>Limit czasu odpowiedzi \(ms\)<input type="number" name="timeoutMs" min="1000" max="12000" step="500" value="5500"><\/label><p>[^<]*AIOStreams[^<]*<\/p>/);
+  assert.match(await page(base, '?lang=en'), /<label>Response time limit \(ms\)<input type="number" name="timeoutMs"[^>]*value="5500"><\/label><p>[^<]*AIOStreams[^<]*<\/p>/);
   const post = async (timeout: string) => {
     const res = await (await fetch(`${base}/configure`, { method: 'POST', body: new URLSearchParams(`submitted=1&lang=en&sources=zaluknij&timeoutMs=${timeout}`) })).text();
     return { res, cfg: decryptConfig(res.match(/http:\/\/[^"<\s]+\/([^/]+)\/manifest\.json/)![1], 'test-secret')! };
@@ -641,10 +641,10 @@ test('configure page: response time limit field shows 4500 by default, hint abou
   assert.equal((await post('7800')).cfg.timeoutMs, 8000);
   assert.equal((await post('20000')).cfg.timeoutMs, 12000);
   assert.equal((await post('200')).cfg.timeoutMs, 1000);
-  assert.ok(!('timeoutMs' in (await post('4500')).cfg), 'the default is not stored');
+  assert.ok(!('timeoutMs' in (await post('5500')).cfg), 'the default is not stored');
   const junk = await post('abc');
   assert.ok(!('timeoutMs' in junk.cfg));
-  assert.match(junk.res, /name="timeoutMs"[^>]*value="4500">/);
+  assert.match(junk.res, /name="timeoutMs"[^>]*value="5500">/);
 });
 
 test('configure page without MediaFlow: only direct hostings work', async () => {
@@ -652,7 +652,7 @@ test('configure page without MediaFlow: only direct hostings work', async () => 
   const { base } = await start(undefined, { env: noMf });
   const html = await page(base, '?lang=en');
   assert.match(html, /MediaFlow: none/);
-  assert.match(html, /Only direct hostings will work: savefiles\.com, vidara\.to, vidneo\.cc, fsst\.online, byse, secvideo1\.online, vidara\.so\./);
+  assert.match(html, /Only direct hostings will work: savefiles\.com, vidara\.to, vidneo\.cc, fsst\.online, byse, cda\.pl, streamtape\.com, secvideo1\.online, vidara\.so\./);
   assert.match(html, /voe\.sx<\/td><td>via MediaFlow<\/td><td><span class="no">needs MediaFlow/);
   assert.match(html, /vidara\.to<\/td><td>direct<\/td><td><span class="ok">works<\/span><\/td>/);
   // IP-bound hostings work here, but may fail away from the addon's network (LTE); MediaFlow fixes that
@@ -1000,6 +1000,16 @@ test('KVS /play: an old token (plain KVS URL, cached by AIOStreams or Stremio) f
   assert.equal(mf.searchParams.get('d'), KVS_MP4);
 });
 
+test('Streamtape /play: get_video is signed for the extracting IP (`ip=`): home gets it as is, outside the MediaFlow proxy', async () => {
+  const gv = 'https://streamtape.com/get_video?id=DMVMLDzWxmSkeKv&expires=1796529784&ip=0&token=EGr1pmOCZg1x&stream=1';
+  const s = await start(web(), { env: { ...solvedEnv(), HOME_NETS: '192.168.1.0/24' } });
+  const play = (ip: string) => target(`${s.base}/play/${encrypt(gv, 'test-secret')}`, { 'x-real-ip': ip });
+  assert.equal((await play('192.168.1.123')).href, gv);
+  const mf = await play('10.8.0.1');
+  assert.equal(mf.origin + mf.pathname, 'https://mf.example/proxy/stream');
+  assert.equal(mf.searchParams.get('d'), gv);
+});
+
 test('Byse /play: bound to the extracting network (`asn=`): home gets the CDN URL, outside the MediaFlow HLS proxy; vidneo, savefiles direct', async () => {
   const s = await start(web(), { env: { ...solvedEnv(), HOME_NETS: '192.168.1.0/24' } });
   const play = (url: string, ip: string) => target(`${s.base}/play/${encrypt(url, 'test-secret')}`, { 'x-real-ip': ip });
@@ -1332,7 +1342,7 @@ test('response time limit: 8000 ms in the config lets a slow link through that t
           init.signal?.addEventListener('abort', () => (clearTimeout(t), reject(init.signal!.reason)));
         })
       : undefined;
-  // the 4500 ms default at 1/10 scale: 450 ms budget, 300 ms per link; 8000 → 800 ms, 533 ms
+  // short deps: 450 ms budget, 300 ms per link; 8000 scales them by 8000/5500 → 655 ms, 436 ms
   const run = async (extra: string) => {
     const s = await start(web(slow), { env: noMediaflowEnv(), budgetMs: 450, extractTimeoutMs: 300, sources: [source('zaluknij', async () => [vidaraLink('zaluknij')])] });
     return (await streams(s, 'tt1375666', 'movie', undefined, extra)).length;

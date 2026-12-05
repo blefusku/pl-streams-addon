@@ -12,6 +12,9 @@ const UA = 'Kodi/21.0';
 const TOKENS_AT_ONCE = 4;
 /** A wrong password is not tried again for this long: no login loop. */
 const FAILED_LOGIN_MS = 10 * 60_000;
+/** The token phase runs on its own timeout, not the request's: an episode with 18 rows took 13.8 s live (2026-12-05),
+ * so it finishes in the background and the next request gets the list from the cache. */
+const TOKENS_MS = 30_000;
 
 class LoginError extends Error {}
 
@@ -199,12 +202,13 @@ export function filman(opts: { fetch: typeof fetch; dataDir: string; secret: str
           const rows = parseLinks(await time('links', () => get(linksUrl)));
           if (!rows.length) log({ msg: 'filman: no links on page (HTML changed?)', page: linksUrl });
           const wanted = rows.filter((r) => usable(r.hosting));
+          const own = AbortSignal.timeout(TOKENS_MS);
           const links = await time('links', () =>
             mapLimit(wanted, TOKENS_AT_ONCE, async (r): Promise<Link[]> => {
               try {
-                return [{ embedUrl: await hostingUrl(r.id, signal), hosting: r.hosting, version: r.version, quality: r.quality, service: 'filman' }];
+                return [{ embedUrl: await hostingUrl(r.id, own), hosting: r.hosting, version: r.version, quality: r.quality, service: 'filman' }];
               } catch (e) {
-                if (signal.aborted) throw e; // out of budget: no cut list in the cache
+                if (own.aborted) throw e; // out of time: no cut list in the cache
                 log({ msg: 'filman: link failed', hosting: r.hosting, error: String(e) });
                 return [];
               }

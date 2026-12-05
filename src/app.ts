@@ -8,6 +8,9 @@ import { serialevip } from './serialevip.ts';
 import { bajeczki } from './bajeczki.ts';
 import { vestroiakr } from './vestroiakr.ts';
 import { filman } from './filman.ts';
+import { cda } from './cda.ts';
+import { ogladaj } from './ogladaj.ts';
+import { maxvod } from './maxvod.ts';
 import { SITES, type Ctx, type Embed, type Link, type Query, type Source } from './source.ts';
 import { extract, extractorFor, lazyUrl, proxyUrl } from './mediaflow.ts';
 import { byseCode, directFor, family, type Resolved, type Subtitle } from './direct.ts';
@@ -49,7 +52,7 @@ const manifest = (base: string) => ({
   id: 'pl.streams',
   version: '0.1.0',
   name: 'PL Streams',
-  description: 'Streams from Polish sites (zaluknij.cc, obejrzyj.to, seriale.vip, filman.cc, bajeczki24.pl, vestroiakr.blogspot.com): direct hostings, more with MediaFlow Proxy',
+  description: 'Streams from Polish sites (bajeczki24.pl, cda.pl, filman.cc, maxvod.tv, obejrzyj.to, ogladaj.cc, seriale.vip, vestroiakr.blogspot.com, zaluknij.cc): direct hostings, more with MediaFlow Proxy',
   resources: ['stream'],
   types: ['movie', 'series'],
   idPrefixes: ['tt'],
@@ -151,13 +154,16 @@ export function createApp(deps: Deps) {
     filman({ fetch: deps.fetch, dataDir: env.DATA_DIR, secret: env.SECRET_KEY }),
     bajeczki(deps.fetch),
     vestroiakr(deps.fetch),
+    cda(deps.fetch),
+    ogladaj(deps.fetch),
+    maxvod(deps.fetch),
   ];
   const mf = {
     fetch: deps.fetch,
     url: env.MEDIAFLOW_URL ?? '',
     publicUrl: env.MEDIAFLOW_PUBLIC_URL || env.MEDIAFLOW_URL || '',
     password: env.MEDIAFLOW_PASSWORD ?? '',
-    timeoutMs: deps.extractTimeoutMs ?? 3000,
+    timeoutMs: deps.extractTimeoutMs ?? Math.round((TIMEOUT.def * 2) / 3),
   };
 
   const homeNets = new BlockList();
@@ -176,7 +182,7 @@ export function createApp(deps: Deps) {
   const health = new Map<string, { fails: number; until: number; last: number }>();
   /** Direct wins over MediaFlow; MediaFlow only when configured. */
   const usableLink = (l: Pick<Link, 'hosting'>) => Boolean(directFor(l) || (env.MEDIAFLOW_URL && extractorFor(l)));
-  /** The user's limit scales the deps (default budget 4500 ms, per-link cap 3000 ms = 2/3 of it); tests inject small deps. */
+  /** The user's limit scales the deps (default budget TIMEOUT.def, per-link cap 2/3 of it); tests inject small deps. */
   const scale = (cfg: Config) => (cfg.timeoutMs ?? TIMEOUT.def) / TIMEOUT.def;
   const resolve = (l: Embed, signal: AbortSignal, timeoutMs: number): Promise<Resolved> =>
     directFor(l)?.(deps.fetch, l.embedUrl, l.hosting === 'byse' ? AbortSignal.timeout(BYSE_TIMEOUT_MS) : AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])) ??
@@ -368,9 +374,9 @@ export function createApp(deps: Deps) {
       }
       let location = target;
       // only /play sees the player's IP; KVS get_file links are bound to the IP that extracted them (old tokens too),
-      // Byse master URLs (`asn=`) to its network (home-extracted URL: 404 from Oracle, 2026-12-04)
+      // Byse master URLs (`asn=`) to its network (home-extracted URL: 404 from Oracle, 2026-12-04), Streamtape get_video to `ip=`
       const t = new URL(target);
-      if (env.MEDIAFLOW_URL && (t.pathname.includes('/get_file/') || t.searchParams.has('asn'))) {
+      if (env.MEDIAFLOW_URL && (t.pathname.includes('/get_file/') || t.searchParams.has('asn') || t.pathname === '/get_video')) {
         const ip = clientIp(req);
         if (!atHome(ip)) location = proxyUrl(mf, target);
         log({ msg: 'play ip-bound', client: ip, via: location === target ? 'direct' : 'mediaflow' });

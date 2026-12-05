@@ -17,7 +17,7 @@ const T = {
     account: 'darmowe konto', login: 'Login do filman.cc', pass: 'Hasło', acct: 'Dane konta trafiają zaszyfrowane do URL-a manifestu.', noAcct: 'filman.cc wymaga loginu i hasła.',
     opts: 'Wersje i jakość', cam: 'nagrania z kina, słaba jakość', ai: 'Wersje AI', aiP: 'lektor, napisy, dubbing generowane przez AI',
     limit: 'Limit czasu odpowiedzi (ms)',
-    limitP: `Ile addon czeka na serwisy i hostingi, zanim odpowie (domyślnie ${TIMEOUT.def} ms). Linki, które nie zdążą, pominie w tej odpowiedzi i spróbuje ich znowu przy następnym otwarciu (Byse kończy się w tle). Dłuższy limit = więcej streamów, ale wolniejsza lista. W AIOStreams ustaw Timeout dodatku PL Streams co najmniej 500 ms większy od tej wartości, inaczej AIOStreams przerwie żądanie i nie pokaże żadnego streamu z PL Streams. Stremio bez AIOStreams czeka ok. 5 s, więc tam zostaw ${TIMEOUT.def}.`,
+    limitP: `Ile addon czeka na serwisy i hostingi, zanim odpowie (domyślnie ${TIMEOUT.def} ms). Linki, które nie zdążą, pominie w tej odpowiedzi i spróbuje ich znowu przy następnym otwarciu (Byse kończy się w tle). Dłuższy limit = więcej streamów, ale wolniejsza lista. W AIOStreams ustaw Timeout dodatku PL Streams co najmniej 500 ms większy od tej wartości, inaczej AIOStreams przerwie żądanie i nie pokaże żadnego streamu z PL Streams. Stremio bez AIOStreams czeka ok. 5 s, więc tam ustaw 4500.`,
   },
   en: {
     other: 'Polski', steps: ['Sources', 'Hostings', 'Install'], s1h: 'Choose sources', s1p: 'New services will show up here when they are ready.',
@@ -30,7 +30,7 @@ const T = {
     account: 'free account', login: 'filman.cc login', pass: 'Password', acct: 'The account goes encrypted into the manifest URL.', noAcct: 'filman.cc needs a login and password.',
     opts: 'Versions and quality', cam: 'cinema recordings, poor quality', ai: 'AI versions', aiP: 'voice-over, subtitles, dubbing made by AI',
     limit: 'Response time limit (ms)',
-    limitP: `How long the addon waits for sites and hostings before it answers (default ${TIMEOUT.def} ms). Links that are not ready are left out of this answer and retried on the next open (Byse finishes in the background). A longer limit gives more streams but a slower list. In AIOStreams set the PL Streams addon Timeout at least 500 ms above this value, or AIOStreams cuts the request and shows no PL Streams stream. Plain Stremio waits about 5 s: keep ${TIMEOUT.def} there.`,
+    limitP: `How long the addon waits for sites and hostings before it answers (default ${TIMEOUT.def} ms). Links that are not ready are left out of this answer and retried on the next open (Byse finishes in the background). A longer limit gives more streams but a slower list. In AIOStreams set the PL Streams addon Timeout at least 500 ms above this value, or AIOStreams cuts the request and shows no PL Streams stream. Plain Stremio waits about 5 s: set 4500 there.`,
   },
 };
 
@@ -113,6 +113,7 @@ export function configurePage({ lang, url, mediaflow, manifest }: Opts) {
   // filman needs an account: off until the user picks it
   const checked = (s: string) => ((!submitted && s !== 'filman') || chosen.includes(s) ? ' checked' : '');
   const sources = Object.entries(SITES)
+    .sort(([, a], [, b]) => a.localeCompare(b))
     .map(([v, n]) => `<label><input type="checkbox" name="sources" value="${v}"${checked(v)}><b>${n}</b><small>${t.films}${v === 'filman' ? ` · ${t.account}` : ''}</small></label>`)
     .join('');
   const val = (k: string) => esc(url.searchParams.get(k) ?? '');
