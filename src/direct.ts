@@ -1,9 +1,9 @@
+// Hostings whose stream URL plays from any IP with no headers: resolved here, no MediaFlow (PLS-6).
 import { subtle } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { cdaStream } from './cda.ts';
-
-/** Hostings whose stream URL plays from any IP with no headers: resolved here, no MediaFlow (PLS-6). */
-export const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36';
+import { UA } from './source.ts';
+export { UA }; // sources import it from here; cda.ts takes it from source.ts (direct.ts imports cda.ts)
 
 export type Subtitle = { id: string; url: string; lang: string };
 /** A stream URL, with what only the hosting knows: quality (KVS labels), subtitles (vidneo, vidara: not in the HLS playlist). */

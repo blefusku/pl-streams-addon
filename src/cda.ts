@@ -1,6 +1,5 @@
 import type { Title } from './tmdb.ts';
-import type { Link, Source } from './source.ts';
-import { UA } from './direct.ts';
+import { UA, type Link, type Source } from './source.ts';
 import { norm } from './zaluknij.ts';
 
 const API = 'https://api.cda.pl';
@@ -59,8 +58,7 @@ export function matches(upload: string, t: Title, season?: number, episode?: num
 export function cda(f: typeof fetch): Source {
   return {
     name: 'cda',
-    async links({ title, season, episode }, { signal, log, cached, time, usable }) {
-      if (!usable('cda.pl')) return [];
+    async links({ title, season, episode }, { signal, log, cached, time }) {
       const tag = season === undefined ? String(title.year || '') : `S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}`;
       return cached(`links:${title.imdb}:${tag}`, 'links', async () => {
         const queries = [...new Set([title.title, title.original].filter(Boolean))].map((n) => `${n} ${tag}`.trim());

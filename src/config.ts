@@ -6,7 +6,7 @@ import type { Account } from './source.ts';
  * `timeoutMs`: response time limit, only when not the default (old URLs keep it). */
 export type Config = { sources: string[]; hostsOff: string[]; accounts?: Record<string, Account>; cam?: boolean; ai?: boolean; timeoutMs?: number };
 
-/** Response time limit: Stremio desktop and AIOStreams give up at about 5 s unless the AIOStreams addon timeout is raised. */
+/** Response time limit; the default needs the AIOStreams addon timeout raised (AIOStreams and plain Stremio give up at about 5 s). */
 /** `step`: the form's arrows go 1000, 1500, 2000…; typed values are rounded to it. */
 export const TIMEOUT = { min: 1000, max: 12000, def: 5500, step: 500 };
 const validTimeout = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= TIMEOUT.min && (v as number) <= TIMEOUT.max;

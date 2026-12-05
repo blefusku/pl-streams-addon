@@ -35,9 +35,9 @@ function site(search: Record<string, string> = SEARCH) {
   return { calls, fetch: f as typeof fetch };
 }
 
-function ctx(usable = true) {
+function ctx() {
   const logs: Record<string, unknown>[] = [];
-  const c: Ctx = { signal: new AbortController().signal, log: (e) => logs.push(e), cached: (_k, _t, fn) => fn(), time: (_s, fn) => fn(), usable: () => usable };
+  const c: Ctx = { signal: new AbortController().signal, log: (e) => logs.push(e), cached: (_k, _t, fn) => fn(), time: (_s, fn) => fn(), usable: () => true };
   return { logs, c };
 }
 
@@ -97,12 +97,6 @@ test('matches: titles as users write them', () => {
   assert.equal(matches('Ranczo leny (S1E2) - Nie oddam mistrala', lena, 1, 12), false);
   assert.equal(matches('Ranczo leny (S1E2) - Nie oddam mistrala', title('series', 'Ranczo', 'Ranczo', 2006), 1, 2), false, 'another series');
   assert.equal(matches('Ranczo Leny odcinek 2', lena, 1, 2), false, 'no SxxEyy');
-});
-
-test('no search when this server cannot play cda.pl', async () => {
-  const s = site();
-  assert.deepEqual(await cda(s.fetch).links({ title: title('movie', 'Sami swoi', 'Sami swoi', 1967) }, ctx(false).c), []);
-  assert.deepEqual(s.calls, []);
 });
 
 test('extractor: the HLS master with every free quality; premium-free too; premium only and deleted videos fail', async () => {

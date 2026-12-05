@@ -68,8 +68,8 @@ test('movie: card matched by name and card year (the slug says 1984), IMDb id co
   assert.equal(s.calls.filter((p) => p.startsWith('/player/play/')).length, 7, 'one redirect per iframe source; the 2 own-CDN `video` sources are skipped');
 });
 
-test('a dead source (404 on its redirect) drops only its own link', async () => {
-  const s = site((u) => (u.pathname === '/player/play/fc2842c2-c05d-44cc-a837-b860f1ba1a0c' ? html('not found', 404) : undefined));
+for (const status of [404, 500]) test(`a dead or broken source (${status} on its redirect) drops only its own link`, async () => {
+  const s = site((u) => (u.pathname === '/player/play/fc2842c2-c05d-44cc-a837-b860f1ba1a0c' ? html('error', status) : undefined));
   const links = await maxvod(s.fetch).links(diuna(2021), ctx().c);
   assert.equal(links.length, 6);
   assert.ok(!links.some((l) => l.hosting === 'doodstream.com'));

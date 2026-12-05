@@ -1,5 +1,8 @@
 import type { Title } from './tmdb.ts';
 
+/** Desktop Chrome User-Agent for sites and hostings. */
+export const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36';
+
 /** Hosting name of an embed URL without `www.`; '' for a malformed URL. */
 export const hostOf = (url: string) => (URL.canParse(url) ? new URL(url).hostname.replace(/^www\./, '') : '');
 

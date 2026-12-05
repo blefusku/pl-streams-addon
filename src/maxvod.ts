@@ -67,7 +67,7 @@ export function maxvod(f: typeof fetch): Source {
     if (!res.ok || body.includes('Zbyt wiele żądań')) throw new Error(`maxvod ${new URL(url).pathname}: HTTP ${res.status}`);
     return body;
   }
-  /** Hosting embed a source redirects to, without maxvod's `md5`/`expires` query; mirrors renamed. '' for a dead source (404). */
+  /** Hosting embed a source redirects to, without maxvod's `md5`/`expires` query; mirrors renamed. '' for a dead or broken source. */
   async function embed(s: Src, signal: AbortSignal) {
     const path = `/player/play/${s.uuid}${s.variant === 'original' ? '?original=1' : ''}`;
     const res = await f(BASE + path, init(signal));
@@ -75,8 +75,9 @@ export function maxvod(f: typeof fetch): Source {
     const location = res.headers.get('location');
     if (res.status === 404) return '';
     const url = new URL(location ?? '', BASE);
-    // a redirect home (/login: Referer refused) or a throttle page is no link: thrown, not cached
-    if (res.status !== 302 || url.hostname === 'maxvod.tv') throw new Error(`maxvod ${path}: HTTP ${res.status} ${location ?? ''}`);
+    // a redirect home (/login: Referer refused) or the throttle fails the whole list: thrown, not cached
+    if (res.status === 429 || (res.status === 302 && url.hostname === 'maxvod.tv')) throw new Error(`maxvod ${path}: HTTP ${res.status} ${location ?? ''}`);
+    if (res.status !== 302) return ''; // one broken source drops only its own link
     url.search = '';
     url.hostname = ALIASES[url.hostname] ?? url.hostname;
     return url.href;
