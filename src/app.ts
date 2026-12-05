@@ -372,9 +372,9 @@ export function createApp(deps: Deps) {
       }
       let location = target;
       // only /play sees the player's IP; KVS get_file links are bound to the IP that extracted them (old tokens too),
-      // Byse master URLs (`asn=`) to its network (home-extracted URL: 404 from Oracle, 2026-12-04)
+      // Byse master URLs (`asn=`) to its network (home-extracted URL: 404 from Oracle, 2026-12-04), Streamtape get_video to `ip=`
       const t = new URL(target);
-      if (env.MEDIAFLOW_URL && (t.pathname.includes('/get_file/') || t.searchParams.has('asn'))) {
+      if (env.MEDIAFLOW_URL && (t.pathname.includes('/get_file/') || t.searchParams.has('asn') || t.pathname === '/get_video')) {
         const ip = clientIp(req);
         if (!atHome(ip)) location = proxyUrl(mf, target);
         log({ msg: 'play ip-bound', client: ip, via: location === target ? 'direct' : 'mediaflow' });

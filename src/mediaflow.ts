@@ -9,7 +9,7 @@ const EXTRACTORS: Record<string, string> = {
   'vidmoly.net': 'Vidmoly',
   'vidmoly.me': 'Vidmoly',
   'vidoza.net': 'Vidoza',
-  'streamtape.com': 'Streamtape',
+  // streamtape.com: a direct extractor in direct.ts (direct wins over MediaFlow, a second row would only show twice on /configure)
 };
 export const MEDIAFLOW_HOSTS = Object.keys(EXTRACTORS);
 export const extractorFor = (l: Pick<Link, 'hosting'>) => EXTRACTORS[l.hosting];
