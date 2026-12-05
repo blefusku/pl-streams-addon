@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
+    <title>Zbyt wiele żądań — MaxVOD.TV</title>
+    <link href="/vendor/bootstrap/bootstrap.min.css?v=1785253831" rel="stylesheet">
+    <link href="/vendor/bootstrap-icons/bootstrap-icons.min.css?v=1785253831" rel="stylesheet">
+    <style>
+        body {
+            background: #0a0e17;
+            color: #f1f5f9;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: 'Inter', sans-serif;
+        }
+        .error-card {
+            background: #1a1f2e;
+            border: 1px solid #2a2f3e;
+            border-radius: 16px;
+            padding: 3rem 2.5rem;
+            max-width: 480px;
+            width: 100%;
+            text-align: center;
+        }
+        .error-icon {
+            font-size: 6rem;
+            color: rgb(229,9,20);
+            line-height: 1;
+            margin-bottom: 1.5rem;
+            animation: pulse 2s infinite;
+        }
+        .error-code {
+            font-size: 5rem;
+            font-weight: 900;
+            color: rgb(229,9,20);
+            line-height: 1;
+            letter-spacing: -4px;
+        }
+        .error-title {
+            font-size: 1.4rem;
+            font-weight: 700;
+            margin: 1rem 0 0.5rem;
+        }
+        .error-desc {
+            color: #94a3b8;
+            font-size: 0.95rem;
+            margin-bottom: 2rem;
+        }
+        .btn-home {
+            background: rgb(229,9,20);
+            color: #fff;
+            border: none;
+            border-radius: 8px;
+            padding: 0.65rem 2rem;
+            font-weight: 600;
+            text-decoration: none;
+            transition: opacity .2s;
+        }
+        .btn-home:hover { opacity: 0.85; color: #fff; }
+        .brand { font-size: 1.1rem; font-weight: 800; color: #f1f5f9; margin-bottom: 2rem; }
+        .brand span { color: rgb(229,9,20); }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.6; }
+        }
+    </style>
+</head>
+<body>
+    <div class="error-card">
+        <div class="brand">MaxVOD.TV</div>
+        <div class="error-icon"><i class="bi bi-exclamation-triangle-fill"></i></div>
+        <div class="error-code">429</div>
+        <div class="error-title">Zbyt wiele żądań</div>
+        <p class="error-desc">
+            Wysyłasz zbyt wiele zapytań w krótkim czasie.<br>
+            Odczekaj chwilę i odśwież stronę.
+        </p>
+        <a href="/" class="btn-home">Wróć na stronę główną</a>
+    </div>
+</body>
+</html>
