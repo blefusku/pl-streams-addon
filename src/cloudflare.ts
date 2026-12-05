@@ -35,12 +35,12 @@ export function cloudflareClient(opts: { fetch: typeof fetch; byparrUrl: string;
     clearance = { cookie: `cf_clearance=${cf.value}`, userAgent: j.solution.userAgent };
     mkdirSync(opts.dataDir, { recursive: true });
     writeFileSync(file, JSON.stringify(clearance));
-    opts.log({ msg: 'cloudflare solved', ms: Date.now() - started });
+    opts.log({ msg: 'cloudflare solved', site: opts.siteUrl, ms: Date.now() - started });
   }
 
   function startSolve() {
     solving ??= solve()
-      .catch((e) => opts.log({ msg: 'cloudflare solve failed', error: String(e) }))
+      .catch((e) => opts.log({ msg: 'cloudflare solve failed', site: opts.siteUrl, error: String(e) }))
       .finally(() => (solving = null));
   }
 
