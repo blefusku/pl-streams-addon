@@ -9,6 +9,7 @@ import { bajeczki } from './bajeczki.ts';
 import { vestroiakr } from './vestroiakr.ts';
 import { filman } from './filman.ts';
 import { cda } from './cda.ts';
+import { ogladaj } from './ogladaj.ts';
 import { SITES, type Ctx, type Embed, type Link, type Query, type Source } from './source.ts';
 import { extract, extractorFor, lazyUrl, proxyUrl } from './mediaflow.ts';
 import { byseCode, directFor, family, type Resolved, type Subtitle } from './direct.ts';
@@ -153,6 +154,7 @@ export function createApp(deps: Deps) {
     bajeczki(deps.fetch),
     vestroiakr(deps.fetch),
     cda(deps.fetch),
+    ogladaj(deps.fetch),
   ];
   const mf = {
     fetch: deps.fetch,
