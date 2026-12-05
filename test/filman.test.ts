@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { directFor, family } from '../src/direct.ts';
 import { decodeEmbed, episodeUrl, filman, findPage, parseLinks } from '../src/filman.ts';
 import type { Ctx, Query } from '../src/source.ts';
 import type { Title } from '../src/tmdb.ts';
@@ -201,4 +202,26 @@ test('throttled search (live: HTTP 200 with an empty body after a few quick sear
   s.web.route = (url, init) => (url.pathname === '/search' ? new Response('', { status: 200 }) : route(url, init));
   await assert.rejects(s.links({ title: INCEPCJA }), /empty page/);
   assert.ok(!s.logs.some((l) => l.msg === 'filman: no match'));
+});
+
+// ---- streamtape (filman, zaluknij: favicon `alt="streamtape.com"`) ----
+
+test('streamtape: the get_video link from the botlink script (not the decoy HTML), /v/ and mirror URLs read the /e/ page, probed', async () => {
+  const fetched: string[] = [];
+  const f = (async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(String(input));
+    fetched.push(url.href);
+    if (url.pathname === '/e/DMVMLDzWxmSkeKv') return html(fx('../direct/streamtape-embed-200.html'));
+    if (url.pathname === '/get_video') {
+      assert.equal(new Headers(init?.headers).get('range'), 'bytes=0-0');
+      return new Response('x', { status: 206 }); // live: 302 to a tapecontent.net mp4
+    }
+    return html('<h1 class="white">Video not found!</h1>', 404);
+  }) as typeof fetch;
+  const gv = 'https://streamtape.com/get_video?id=DMVMLDzWxmSkeKv&expires=1796529784&ip=0&token=EGr1pmOCZg1x&stream=1';
+  assert.equal(await directFor({ hosting: 'streamtape.com' })!(f, 'https://streamtape.com/e/DMVMLDzWxmSkeKv'), gv);
+  assert.equal(await directFor({ hosting: 'streamtape.net' })!(f, 'https://streamtape.net/v/DMVMLDzWxmSkeKv/Zupa.Nic.mp4'), gv);
+  assert.equal(fetched[2], 'https://streamtape.net/e/DMVMLDzWxmSkeKv');
+  await assert.rejects(directFor({ hosting: 'streamtape.com' })!(f, 'https://streamtape.com/e/rrvr8PDzygS8mr'), /streamtape 404/);
+  assert.deepEqual(['strtape.cloud', 'streamta.pe', 'streamtape.to', 'notstreamtape.com'].map(family), ['streamtape.com', 'streamtape.com', 'streamtape.com', 'notstreamtape.com']);
 });

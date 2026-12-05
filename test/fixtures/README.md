@@ -71,6 +71,7 @@ Recorded on 2026-12-04 with plain `fetch` (no cookies, desktop Chrome User-Agent
 | `kvs-embed-fsst-1010570.html` | `GET https://fsst.online/embed/1010570/` (seriale.vip, Diuna 2021), 301 → `https://incvideo1.online/embed/1010570/` | KVS player, 4 identical `new Playerjs({… file:"[360p]…,[720p]…"})` blocks; `get_file` URLs |
 | `kvs-embed-fsst-1084779-nolabel.html` | `GET https://fsst.online/embed/1084779/` (Patrz jak kręcą), 301 → incvideo1.online | `file:` is one URL without a `[label]` (`…_360p.mp4/`) |
 | `kvs-embed-secvideo1-1099721.html` | `GET https://secvideo1.online/embed/1099721/` (The Handmaid's Tale S01E01), 200 without a redirect | `[360p]`, `[720p]`, `[1080p]` (the 1080p file has no suffix: `{id}.mp4`) |
+| `streamtape-embed-200.html` | `GET https://streamtape.com/e/DMVMLDzWxmSkeKv` (filman, Zupa nic 2021), recorded 2026-12-05 | decoy `#ideoolink`/`#botlink`/`#robotlink` in the HTML, then the scripts that set them: `'//streamtape.com/get_video?id=' + ('xyza{id}&expires=…&ip=…&token=…').substring(4)`; the `ip=` value → `0` |
 
 ## obejrzyj/
 

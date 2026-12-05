@@ -25,8 +25,11 @@ const WRAPPER = 'streamlyplayero.online';
 // mfw09.org: ekino links (play.ekino.link) end there (PLS-8 triage); serves the Byse API itself (checked live 2026-12-04)
 // filemoon.sx/.to: Byse frontend (vestroiakr), the same API end to end (PLS-15, 6/6 links live 2026-12-04)
 const BYSE_HOSTS = ['mfw09.org', 'filemoon.sx', 'filemoon.to', WRAPPER];
-/** Hosting family of an embed hostname: `byse` for every Byse domain, else the hostname. */
-export const family = (hostname: string) => (BYSE.test(hostname) || BYSE_HOSTS.includes(hostname) ? 'byse' : hostname);
+/** Streamtape mirrors (same video ids, same embed page): one hosting name, the one filman and zaluknij show. */
+const STREAMTAPE = /^(streamtape\.(com|net|to|xyz|cc|site)|strtape\.(cloud|tech)|streamta\.pe|strcloud\.link|stape\.fun|shavetape\.cash)$/;
+/** Hosting family of an embed hostname: `byse` for every Byse domain, `streamtape.com` for its mirrors, else the hostname. */
+export const family = (hostname: string) =>
+  BYSE.test(hostname) || BYSE_HOSTS.includes(hostname) ? 'byse' : STREAMTAPE.test(hostname) ? 'streamtape.com' : hostname;
 /** Byse video code: the segment after `/e/` or `/d/` (wrapper URLs too). */
 export const byseCode = (url: string) => new URL(url).pathname.match(/^\/[ed]\/(\w+)/)?.[1];
 
@@ -191,6 +194,18 @@ const DIRECT: Record<string, Extractor> = {
     return files.sort((a, b) => (parseInt(b.quality) || 0) - (parseInt(a.quality) || 0))[0];
   },
   byse,
+  // the player plays `#botlink` + `&stream=1`; the page fills it from a JS string whose junk prefix `.substring()` cuts (the static
+  // HTML holds decoys); get_video (ip= in the signed query) 302s to the tapecontent.net mp4, no Referer or UA needed (2026-12-05)
+  'streamtape.com': async (f, embedUrl, signal) => {
+    const id = new URL(embedUrl).pathname.match(/^\/[ev]\/(\w+)/)?.[1]; // /v/ pages have no botlink
+    if (!id) throw new Error(`streamtape: no video id in ${embedUrl}`);
+    const res = await f(new URL(`/e/${id}`, embedUrl), { headers: { 'user-agent': UA }, signal });
+    if (!res.ok) throw new Error(`streamtape ${res.status}`); // a deleted video is 404
+    const m = (await res.text()).match(/'botlink'\)\.innerHTML = '([^']*)'\s*\+\s*\('([^']*)'\)((?:\.substring\(\d+\))*)/);
+    if (!m) throw new Error('streamtape: no botlink in the embed page');
+    const rest = [...m[3].matchAll(/\d+/g)].reduce((s, [n]) => s.substring(Number(n)), m[2]);
+    return `https:${m[1]}${rest}&stream=1`;
+  },
 };
 DIRECT['secvideo1.online'] = DIRECT['fsst.online']; // a new KVS alias also goes into IP_BOUND
 DIRECT['vidara.so'] = DIRECT['vidara.to']; // same API, vidara.so filecodes resolve on vidara.to
@@ -206,8 +221,8 @@ const probed =
     return resolved;
   };
 export const DIRECT_HOSTS = Object.keys(DIRECT);
-/** Stream URL bound to the extracting network (KVS `get_file`, Byse `asn=`): /play sends players away from home through MediaFlow. */
-export const IP_BOUND = ['byse', 'fsst.online', 'secvideo1.online'];
+/** Stream URL bound to the extracting network (KVS `get_file`, Byse `asn=`, Streamtape `get_video`): /play sends players away from home through MediaFlow. */
+export const IP_BOUND = ['byse', 'fsst.online', 'secvideo1.online', 'streamtape.com'];
 /** Takes a family (`byse`) or any of its domains. */
 export const directFor = (l: { hosting: string }) => {
   const h = family(l.hosting);
