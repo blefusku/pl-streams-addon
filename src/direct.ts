@@ -1,5 +1,6 @@
 import { subtle } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { cdaStream } from './cda.ts';
 
 /** Hostings whose stream URL plays from any IP with no headers: resolved here, no MediaFlow (PLS-6). */
 export const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36';
@@ -191,6 +192,7 @@ const DIRECT: Record<string, Extractor> = {
     return files.sort((a, b) => (parseInt(b.quality) || 0) - (parseInt(a.quality) || 0))[0];
   },
   byse,
+  'cda.pl': cdaStream,
 };
 DIRECT['secvideo1.online'] = DIRECT['fsst.online']; // a new KVS alias also goes into IP_BOUND
 DIRECT['vidara.so'] = DIRECT['vidara.to']; // same API, vidara.so filecodes resolve on vidara.to

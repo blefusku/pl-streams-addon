@@ -188,3 +188,22 @@ a wrong key gives 403; body `{"queries":[{"indexUid":"movies-v2","q":…},{"inde
 | `episode-wodogrzmoty-male-1-1.html` | `GET /bajki/wodogrzmoty-male/1/1/` | `TVEpisode` without a TMDB link; iframe `bysesukior.com/e/38h0krrff44k` |
 | `series-dexter.html` | `GET /seriale/dexter/` | JSON-LD `TVSeries`, `sameAs` TMDB `tv/1405` |
 | `episode-dexter-1-1.html` | `GET /seriale/dexter/1/1/` | iframe `bysesukior.com/e/wewhpxkxt9qf` |
+
+## cda/
+
+Recorded 2026-12-05 from this Mac with Python `urllib` (desktop Chrome UA, header `Accept: application/vnd.cda.public+json`:
+without it the API answers 401). Search: `GET https://api.cda.pl/video/search?query={q}&page=1&limit=40`; video:
+`GET https://api.cda.pl/video/{id}`. Trimmed: search hits lose `thumb`; videos lose `description`, `actors`, `author`,
+thumbnails, `tags`, `markers`, `ads`, `imdb`, `parental_guide` and `view` (a view-tracking `ts`/`key`). Scrubbed: the
+secure-link token and expiry in stream URLs → `REDACTED/0`.
+
+| File | Request | What it shows |
+|---|---|---|
+| `search-sami-swoi-1967.json` | search `Sami swoi 1967` | 5 free full uploads (480p–1080p, titles like `Sami. Swoi. 1967`, `Sami Swoi (1967) [Film PL]`, `Sami swoi-1967-film fabularny-(wersja oryginalna czarno-biała)`), a 36 s `#SHORTS`, premium films (`premium: true`, `premium_free: false`) |
+| `search-seksmisja-1984.json` | search `Seksmisja 1984` | no match: `Seksmisja 2020 (parodia)` (237 s) and a `premium_free` film with another title |
+| `search-kiler-1997.json` | search `Kiler 1997` | no match: Kiler (1997) is not a free upload; `Killer per caso … (1997)- lektor`, `Serial Killer Wives - S01E04`, premium films |
+| `search-ranczo-leny-s01e02.json` | search `Ranczo Leny S01E02` | one hit `Ranczo leny (S1E2) - Nie oddam mistrala` (the API matches `S01E02` to `S1E2`) |
+| `video-14672518e7-200.json` | video `14672518e7` (Sami swoi) | free upload: `qualities[].file` empty, `quality_adaptive.manifest_h264_hls` = HLS master with 360p–1080p |
+| `video-247605896-200.json` | video `247605896` (Pod dnem) | `premium: true`, `premium_free: true`: HLS master and mp4 `qualities[].file` both open |
+| `video-212658219a-200.json` | video `212658219a` (Dzień sąsiada) | premium only: `quality_adaptive: null`, every `qualities[].file` empty |
+| `video-999999999zz-404.json` | video `999999999zz` | HTTP 404 `{"error":"video_not_found","error_code":9040}` |
