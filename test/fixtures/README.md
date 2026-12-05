@@ -279,3 +279,30 @@ Every response sets fresh `XSRF-TOKEN` and session cookies (2 h); `cf_clearance`
 | `season-404.json` | `GET /api/v1/titles/1164/seasons/9/episodes/9?loader=episodePage` | HTTP 404 `… [App\Models\Season].` |
 | `unauthorized-401.json` | the Kiler search without `Referer` (same cookie and UA) | HTTP 401 `{ "message": "" }` |
 | `cf-challenge.html` | the Kiler search without `cf_clearance` (or with another User-Agent) | HTTP 403, `cf-mitigated: challenge`, `<title>Just a moment...`; cut after `</head>` (the challenge script and its tokens dropped) |
+
+## premiumsmart/
+
+Recorded on 2026-12-05 from this Mac with curl, headers `Referer: https://premiumsmart.eu/` and `Accept: application/json`,
+logged in with a free test account (only the `remember_web_*` cookie sent: alone it opens the API). No cookie values,
+e-mail, password or user data are stored. Trimmed by script: `seo`, `credits`, `episodes` dropped, from `title` / `episode`
+also `images`, `keywords`, `genres`, `production_countries`, `primary_video`, `description`; `user_id` of videos → `null`;
+`description` of search results dropped. `title-1195487-projekt-hail-mary.json` keeps the 2 `full` videos and one of each other
+category (the recording had 89 videos, nearly all YouTube clips).
+
+| File | Request | What it shows |
+|---|---|---|
+| `login-wrong-password-422.json` | `POST /auth/login` JSON `{email, password, remember: true}` with a wrong password | HTTP 422 `Te dane logowania nie pasują do żadnego konta.` A good password: HTTP 200 (`bootstrapData` with the user, ~200 KB, not stored) and `Set-Cookie: remember_web_59ba36addc2b2f9401580f014c7f58ea4e30989d=…` (30 days) next to `XSRF-TOKEN` and `premiumsmart_session`; `GET /login` before it sets those two |
+| `login-csrf-419.json` | `POST /auth/login` without the `X-XSRF-TOKEN` header and cookies | HTTP 419 `CSRF token mismatch.` |
+| `search-diuna.json` | `GET /api/v1/search/Diuna?loader=searchPage` | three titles: `Diuna` 2021 (tt1160419, id 1196496), `Diuna: Część druga`, series `Diuna: Proroctwo` |
+| `search-diuna-proroctwo.json` | `GET /api/v1/search/Diuna%3A%20Proroctwo?loader=searchPage` | series `Diuna: Proroctwo` (tt10466872, id 1196498) |
+| `search-wicked-na-dobre.json` | `GET /api/v1/search/Wicked%3A%20na%20dobre?loader=searchPage` | `Wicked: na dobre` (tt19847976, id 1195858) |
+| `search-oppenheimer.json` | `GET /api/v1/search/Oppenheimer?loader=searchPage` | title not on the site: only `person` results |
+| `title-1196496-diuna.json` | `GET /api/v1/titles/1196496?loader=titlePage` (logged in) | 2 `trailer` (YouTube) and 6 `full` `Lektor PL` 1080p: `bysetayico.com` (Byse), `peeplayer.com`, `vids.st`, `vidaraa.cc`, `player.abyssplayer.com`, `streamtape.com` |
+| `title-1196496-guest.json` | the same without a cookie (a bogus remember cookie answers the same) | HTTP 200, `requires_auth: true`, only the 2 trailers |
+| `title-1195858-wicked-na-dobre.json` | `GET /api/v1/titles/1195858?loader=titlePage` | `Dubbing`: Byse 1080p, `vidaraa.cc` 720p; a trailer |
+| `title-1195487-projekt-hail-mary.json` | `GET /api/v1/titles/1195487?loader=titlePage` (trimmed, see above) | `trailer`, `behind the scenes`, `featurette`, `teaser`, `clip` and 2 `full` (Byse, `anonmp4.art`) |
+| `episode-1196498-s01e01.json` | `GET /api/v1/titles/1196498/seasons/1/episodes/1?loader=episodePage` | `episode.videos[]`: Byse, peeplayer, vids.st, `vidaraa.cc` 720p, streamtape, all `Lektor PL` |
+| `episode-404.json` | `GET /api/v1/titles/1196498/seasons/1/episodes/99?loader=episodePage` | HTTP 404 `No query results for model [App\Models\Episode].` |
+
+Without `Referer` the API answers 401 `{"message":""}`. Language types seen live: `Lektor PL`, `PL`, `Dubbing` (`Lektor AI` and
+`CAM` come from the ticket, no title with them found; the test uses made-up videos for those).

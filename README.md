@@ -67,6 +67,7 @@ z filmami i serialami.
 | maxvod.tv | własne pliki serwisu pominięte (wymagają nagłówka Referer) |
 | obejrzyj.to | |
 | ogladaj.cc | tylko filmy; te same pliki co seriale.vip |
+| premiumsmart.eu | wymaga darmowego konta (e-mail i hasło), podanego w konfiguratorze |
 | seriale.vip | |
 | vestroiakr.blogspot.com | |
 | zaluknij.cc | za Cloudflare: addon używa Byparr |
@@ -115,7 +116,7 @@ Konfigurator jest pod `/configure`. Prowadzi przez trzy kroki: źródła, hostin
 | **MediaFlow Proxy** | `ghcr.io/mhdzumair/mediaflow-proxy-light` | extractory hostingów, których addon nie obsługuje sam; proxy wideo dla streamów związanych z IP | nie, ale daje więcej hostingów |
 | **reverse proxy** | własne (Caddy, Nginx Proxy Manager, Traefik, …) | HTTPS dla addonu i MediaFlow w sieci domowej (domena wskazuje prywatny IP) | dla Stremio |
 
-Wolumen `addon-data` (`/data`) przechowuje cookie Cloudflare i sesje filman.cc między restartami.
+Wolumen `addon-data` (`/data`) przechowuje cookie Cloudflare i sesje filman.cc oraz premiumsmart.eu między restartami.
 
 ## 🔒 Bezpieczeństwo i sieć
 
@@ -250,7 +251,7 @@ docker compose -f deploy/compose.yml -f deploy/compose.mediaflow.yml --env-file 
 
 | Zmienna | Wymagana | Opis |
 |---|---|---|
-| `SECRET_KEY` | tak | Klucz, którym addon szyfruje konfigurację w URL-u manifestu (także konto filman.cc) i tokeny `/play`. Zmiana klucza unieważnia zainstalowane URL-e. |
+| `SECRET_KEY` | tak | Klucz, którym addon szyfruje konfigurację w URL-u manifestu (także konta filman.cc i premiumsmart.eu) i tokeny `/play`. Zmiana klucza unieważnia zainstalowane URL-e. |
 | `TMDB_API_KEY` | tak | Klucz API TMDB v3: polski tytuł i rok dla IMDb id. |
 | `LAN_IP` | tak | IP hosta, na którym Compose wystawia porty. |
 | `ADDON_PUBLIC_URL` | zalecana | Adres addonu, który widzi player, używany w URL-ach manifestu i `/play`. Pusta: adres z zapytania. |
@@ -263,7 +264,7 @@ docker compose -f deploy/compose.yml -f deploy/compose.mediaflow.yml --env-file 
 ## 📲 Instalacja w Stremio i AIOStreams
 
 1. Otwórz `https://pls.home.example/configure`.
-2. Wybierz serwisy. Dla filman.cc podaj login i hasło darmowego konta.
+2. Wybierz serwisy. Dla filman.cc podaj login i hasło darmowego konta, dla premiumsmart.eu e-mail i hasło.
 3. Wybierz hostingi i opcje: wersje CAM, wersje AI, limit czasu odpowiedzi.
 4. Kliknij **Generuj URL**.
 5. Kliknij **Zainstaluj w Stremio** albo skopiuj URL manifestu.
