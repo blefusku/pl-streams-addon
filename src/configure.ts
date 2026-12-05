@@ -1,9 +1,12 @@
 import { DIRECT_HOSTS, IP_BOUND } from './direct.ts';
 import { MEDIAFLOW_HOSTS } from './mediaflow.ts';
-import { SITES } from './source.ts';
+import { SITES, type Account } from './source.ts';
 import { TIMEOUT } from './config.ts';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** Sources that need an account (fields `{source}_login`, `{source}_password`): off until the user picks them. */
+export const ACCOUNTS = ['filman', 'premiumsmart'] as const;
 
 const T = {
   pl: {
@@ -14,7 +17,7 @@ const T = {
     s3none: 'Najpierw wybierz źródła i wygeneruj URL.', copy: 'Kopiuj', stremio: 'Zainstaluj w Stremio', aio: 'Dodaj do AIOStreams',
     aioHint: 'W AIOStreams dodaj własny addon i wklej skopiowany URL manifestu.', back: 'Wstecz', next: 'Dalej', gen: 'Generuj URL',
     mfY: 'MediaFlow: tak', mfN: 'MediaFlow: brak', films: 'filmy i seriale', url: 'URL manifestu',
-    account: 'darmowe konto', login: 'Login do filman.cc', pass: 'Hasło', acct: 'Dane konta trafiają zaszyfrowane do URL-a manifestu.', noAcct: 'filman.cc wymaga loginu i hasła.',
+    account: 'darmowe konto', login: { filman: 'Login do filman.cc', premiumsmart: 'E-mail do premiumsmart.eu' }, pass: 'Hasło', acct: 'Dane konta trafiają zaszyfrowane do URL-a manifestu.', noAcct: 'wymaga loginu i hasła.',
     opts: 'Wersje i jakość', cam: 'nagrania z kina, słaba jakość', ai: 'Wersje AI', aiP: 'lektor, napisy, dubbing generowane przez AI',
     limit: 'Limit czasu odpowiedzi (ms)',
     limitP: `Ile addon czeka na serwisy i hostingi, zanim odpowie (domyślnie ${TIMEOUT.def} ms). Linki, które nie zdążą, pominie w tej odpowiedzi i spróbuje ich znowu przy następnym otwarciu (Byse kończy się w tle). Dłuższy limit = więcej streamów, ale wolniejsza lista. W AIOStreams ustaw Timeout dodatku PL Streams co najmniej 500 ms większy od tej wartości, inaczej AIOStreams przerwie żądanie i nie pokaże żadnego streamu z PL Streams. Stremio bez AIOStreams czeka ok. 5 s, więc tam ustaw 4500.`,
@@ -27,7 +30,7 @@ const T = {
     s3none: 'Choose sources and generate the URL first.', copy: 'Copy', stremio: 'Install in Stremio', aio: 'Add to AIOStreams',
     aioHint: 'In AIOStreams add a custom addon and paste the copied manifest URL.', back: 'Back', next: 'Next', gen: 'Generate URL',
     mfY: 'MediaFlow: yes', mfN: 'MediaFlow: none', films: 'movies and series', url: 'Manifest URL',
-    account: 'free account', login: 'filman.cc login', pass: 'Password', acct: 'The account goes encrypted into the manifest URL.', noAcct: 'filman.cc needs a login and password.',
+    account: 'free account', login: { filman: 'filman.cc login', premiumsmart: 'premiumsmart.eu e-mail' }, pass: 'Password', acct: 'The account goes encrypted into the manifest URL.', noAcct: 'needs a login and password.',
     opts: 'Versions and quality', cam: 'cinema recordings, poor quality', ai: 'AI versions', aiP: 'voice-over, subtitles, dubbing made by AI',
     limit: 'Response time limit (ms)',
     limitP: `How long the addon waits for sites and hostings before it answers (default ${TIMEOUT.def} ms). Links that are not ready are left out of this answer and retried on the next open (Byse finishes in the background). A longer limit gives more streams but a slower list. In AIOStreams set the PL Streams addon Timeout at least 500 ms above this value, or AIOStreams cuts the request and shows no PL Streams stream. Plain Stremio waits about 5 s: set 4500 there.`,
@@ -55,7 +58,7 @@ section{display:flex;flex-direction:column;gap:20px}h2{margin:0;font-size:26px}h
 .srcs label{display:flex;flex-direction:column;gap:6px;padding:16px;border-radius:14px;border:1px solid #DC143C;background:#fff}
 .srcs input{width:18px;height:18px;accent-color:#DC143C}
 .srcs b{font-size:16px}.srcs small{font-size:13px;color:#64748B}
-.acct{display:none;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}form:has(input[value="filman"]:checked) .acct{display:grid}
+.acct{display:none;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}${ACCOUNTS.map((s) => `form:has(input[value="${s}"]:checked) #acct-${s}`).join(',')}{display:grid}
 .acct label,.limit label{display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:600}.acct p{grid-column:1/-1;font-size:13px}
 .limit{display:flex;flex-direction:column;gap:8px;max-width:420px}.limit p{font-size:13px}
 .acct input,.limit input{min-height:44px;padding:0 12px;border:1px solid #CBD5E1;border-radius:10px;font:inherit}
@@ -85,10 +88,15 @@ const usable = (mediaflow: boolean) => [...DIRECT_HOSTS, ...(mediaflow ? MEDIAFL
 export const hostsOff = (url: URL, mediaflow: boolean) =>
   url.searchParams.has('submitted') ? usable(mediaflow).filter((h) => !url.searchParams.getAll('hosts').includes(h)) : [];
 
-/** filman account from the form; undefined unless both fields are filled. */
-export function filmanAccount(url: URL) {
-  const [login, password] = [url.searchParams.get('filman_login')?.trim(), url.searchParams.get('filman_password')];
-  return login && password ? { login, password } : undefined;
+/** Accounts of the chosen sources from the form; a source is left out unless both fields are filled. */
+export function formAccounts(url: URL): Record<string, Account> {
+  const chosen = url.searchParams.getAll('sources');
+  return Object.fromEntries(
+    ACCOUNTS.filter((s) => chosen.includes(s)).flatMap((s) => {
+      const [login, password] = [url.searchParams.get(`${s}_login`)?.trim(), url.searchParams.get(`${s}_password`)];
+      return login && password ? [[s, { login, password }]] : [];
+    }),
+  );
 }
 
 /** Response time limit from the form: clamped to the range; empty or not an integer gives the default. */
@@ -107,18 +115,19 @@ export function configurePage({ lang, url, mediaflow, manifest }: Opts) {
   const step = manifest ? 3 : 1;
   const other = new URLSearchParams(url.searchParams);
   other.set('lang', lang === 'pl' ? 'en' : 'pl');
-  other.delete('filman_login');
-  other.delete('filman_password');
+  for (const s of ACCOUNTS) ['login', 'password'].forEach((k) => other.delete(`${s}_${k}`));
   other.sort();
-  // filman needs an account: off until the user picks it
-  const checked = (s: string) => ((!submitted && s !== 'filman') || chosen.includes(s) ? ' checked' : '');
+  const needsAccount = (s: string) => (ACCOUNTS as readonly string[]).includes(s);
+  const checked = (s: string) => ((!submitted && !needsAccount(s)) || chosen.includes(s) ? ' checked' : '');
   const sources = Object.entries(SITES)
     .sort(([, a], [, b]) => a.localeCompare(b))
-    .map(([v, n]) => `<label><input type="checkbox" name="sources" value="${v}"${checked(v)}><b>${n}</b><small>${t.films}${v === 'filman' ? ` · ${t.account}` : ''}</small></label>`)
+    .map(([v, n]) => `<label><input type="checkbox" name="sources" value="${v}"${checked(v)}><b>${n}</b><small>${t.films}${needsAccount(v) ? ` · ${t.account}` : ''}</small></label>`)
     .join('');
   const val = (k: string) => esc(url.searchParams.get(k) ?? '');
-  const account = `<div class="acct"><label>${t.login}<input name="filman_login" autocomplete="username" value="${val('filman_login')}"></label>
-<label>${t.pass}<input type="password" name="filman_password" autocomplete="current-password" value="${val('filman_password')}"></label><p>${t.acct}</p></div>`;
+  const accounts = ACCOUNTS.map((s) => `<div class="acct" id="acct-${s}"><label>${t.login[s]}<input name="${s}_login" autocomplete="username" value="${val(`${s}_login`)}"></label>
+<label>${t.pass}<input type="password" name="${s}_password" autocomplete="current-password" value="${val(`${s}_password`)}"></label><p>${t.acct}</p></div>`).join('');
+  const given = formAccounts(url);
+  const noAccount = submitted ? chosen.filter((s) => needsAccount(s) && !given[s]).map((s) => `<p class="err">${SITES[s]} ${t.noAcct}</p>`).join('') : '';
   const row = (h: string, direct: boolean) => {
     const ok = usable(mediaflow).includes(h);
     const box = `<input type="checkbox" name="hosts" value="${esc(h)}"${ok ? (!submitted || on.includes(h) ? ' checked' : '') : ' disabled'} aria-label="${esc(h)}">`;
@@ -141,7 +150,7 @@ export function configurePage({ lang, url, mediaflow, manifest }: Opts) {
 <ol>${t.steps.map((s, i) => `<li><button type="button"><span>${i + 1}</span>${s}</button></li>`).join('')}</ol>
 <form method="post" action="/configure"><input type="hidden" name="submitted" value="1"><input type="hidden" name="lang" value="${lang}">
 <div class="card">
-<section><h2>${t.s1h}</h2><p>${t.s1p}</p>${submitted && !chosen.length ? `<p class="err">${t.pick}</p>` : ''}${submitted && chosen.includes('filman') && !filmanAccount(url) ? `<p class="err">${t.noAcct}</p>` : ''}<div class="srcs">${sources}</div>${account}</section>
+<section><h2>${t.s1h}</h2><p>${t.s1p}</p>${submitted && !chosen.length ? `<p class="err">${t.pick}</p>` : ''}${noAccount}<div class="srcs">${sources}</div>${accounts}</section>
 <section><h2>${t.s2h}</h2><p>${mediaflow ? t.on : `${t.off}${DIRECT_HOSTS.join(', ')}.`} ${t.s2p}</p>
 <table><thead><tr><th>${t.use}</th><th>${t.host}</th><th>${t.mode}</th><th>${t.status}</th></tr></thead><tbody>${hosts}</tbody></table>
 <h3>${t.opts}</h3><div class="srcs">${opt('cam', 'CAM', t.cam)}${opt('ai', t.ai, t.aiP)}</div>${limit}</section>

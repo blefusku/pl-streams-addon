@@ -211,6 +211,7 @@ const DIRECT: Record<string, Extractor> = {
 };
 DIRECT['secvideo1.online'] = DIRECT['fsst.online']; // a new KVS alias also goes into IP_BOUND
 DIRECT['vidara.so'] = DIRECT['vidara.to']; // same API, vidara.so filecodes resolve on vidara.to
+DIRECT['vidaraa.cc'] = DIRECT['vidara.to']; // premiumsmart.eu: `vidaraa.cc/{filecode}` resolves on vidara.to too (2026-12-05)
 /** The probe drops deleted files: vidara's API still hands out a URL whose playlist answers 404. One byte: KVS mp4s are GBs. */
 const probed =
   (hosting: string, extractor: Extractor): Extractor =>
