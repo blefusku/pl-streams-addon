@@ -273,6 +273,23 @@ docker compose -f deploy/compose.yml -f deploy/compose.mediaflow.yml --env-file 
 > above the time limit from the configurator. Otherwise AIOStreams cuts the request and shows no PL
 > Streams streams. Plain Stremio waits about 5 s: set the limit to 4500 ms there.
 
+> [!WARNING]
+> **PL Streams streams show up only after a refresh.** Cause: the AIOStreams Addon Fetching Strategy is
+> **Dynamic** with an exit condition shorter than the PL Streams response time, e.g.
+> `totalTimeTaken > 3500`. AIOStreams checks the condition after each addon responds. When the
+> condition is true, AIOStreams sends the list at once and skips the addons that did not respond yet.
+> The PL Streams result goes into the AIOStreams cache, so the next refresh shows it. The addon Timeout
+> does not help here: the exit condition ends the request earlier.
+>
+> Fixes (recommended first):
+>
+> 1. Add PL Streams to the exit condition, e.g. `totalTimeTaken > 3500 and 'PL Streams' in queriedAddons`.
+>    Use the addon name that AIOStreams shows.
+> 2. Choose a strategy that waits for all addons. Each request then takes as long as the slowest addon
+>    (at most its Timeout).
+> 3. Set the configurator time limit below the exit condition threshold. Slow sites (e.g. filman.cc)
+>    then do not return their streams in time.
+
 Stremio installs addons from outside `localhost` only from an HTTPS address. AIOStreams, Nuvio and
 WuPlay accept an `http` address with the local IP, e.g. `http://LAN_IP:7000`.
 
