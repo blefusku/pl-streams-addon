@@ -91,17 +91,18 @@ test('wrong password: empty list, logged without the password, no second login a
   assert.equal((await s.links({ title: INCEPCJA })).length, 4);
 });
 
-test('budget runs out during the tokens: the request fails, no cut link list is cached', async () => {
+test('request budget runs out during the tokens: the token calls go on and the full list is cached for the next request', async () => {
   const s = setup();
   const ac = new AbortController();
   const route = s.web.route;
   s.web.route = (url, init) => {
-    if (url.pathname.startsWith('/6863332/')) ac.abort(); // third embed: the fourth link is cut off
+    if (url.pathname.startsWith('/6863332/')) ac.abort(); // third embed
     return route(url, init);
   };
-  let stored = false;
-  await assert.rejects(s.links({ title: INCEPCJA }, { signal: ac.signal, cached: async (k, _t, fn) => { const v = await fn(); if (k.startsWith('links:')) stored = true; return v; } }));
-  assert.equal(stored, false);
+  let stored = 0;
+  const links = await s.links({ title: INCEPCJA }, { signal: ac.signal, cached: async (k, _t, fn) => { const v = await fn(); if (k.startsWith('links:')) stored = (v as unknown[]).length; return v; } });
+  assert.equal(links.length, 4);
+  assert.equal(stored, 4);
 });
 
 test('a login answer other than the form or 302 (site trouble) is not taken as a wrong password', async () => {
