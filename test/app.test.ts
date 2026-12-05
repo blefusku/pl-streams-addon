@@ -165,7 +165,7 @@ function web(overrides: Route = () => undefined): Route {
 
 function solvedEnv(): Env {
   const e = env();
-  writeFileSync(join(e.DATA_DIR, 'cf.json'), JSON.stringify({ cookie: 'cf_clearance=ok', userAgent: UA }));
+  writeFileSync(join(e.DATA_DIR, 'cf-zaluknij.cc.json'), JSON.stringify({ cookie: 'cf_clearance=ok', userAgent: UA }));
   return e;
 }
 
