@@ -605,7 +605,7 @@ test('configure page lists hostings from code, with MediaFlow', async () => {
   assert.match(html, /every hosting works/);
   assert.match(html, /voe\.sx<\/td><td>via MediaFlow<\/td><td><span class="ok">works/);
   assert.match(html, /savefiles\.com<\/td><td>direct/);
-  assert.doesNotMatch(html, /cda\.pl/);
+  assert.doesNotMatch(html, /lulustream\.com/);
   // IP-bound hostings (Byse, KVS): MediaFlow carries them outside the addon's network
   for (const h of ['byse', 'fsst\\.online', 'secvideo1\\.online']) assert.match(html, new RegExp(`${h}</td><td>direct</td><td><span class="ok">works</span> <small>outside the addon's network the stream goes through MediaFlow</small>`));
   assert.match(html, /savefiles\.com<\/td><td>direct<\/td><td><span class="ok">works<\/span><\/td>/);
@@ -652,7 +652,7 @@ test('configure page without MediaFlow: only direct hostings work', async () => 
   const { base } = await start(undefined, { env: noMf });
   const html = await page(base, '?lang=en');
   assert.match(html, /MediaFlow: none/);
-  assert.match(html, /Only direct hostings will work: savefiles\.com, vidara\.to, vidneo\.cc, fsst\.online, byse, secvideo1\.online, vidara\.so\./);
+  assert.match(html, /Only direct hostings will work: savefiles\.com, vidara\.to, vidneo\.cc, fsst\.online, byse, cda\.pl, secvideo1\.online, vidara\.so\./);
   assert.match(html, /voe\.sx<\/td><td>via MediaFlow<\/td><td><span class="no">needs MediaFlow/);
   assert.match(html, /vidara\.to<\/td><td>direct<\/td><td><span class="ok">works<\/span><\/td>/);
   // IP-bound hostings work here, but may fail away from the addon's network (LTE); MediaFlow fixes that
