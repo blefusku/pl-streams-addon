@@ -9,7 +9,7 @@ const MAX_PAGE_CANDIDATES = 3;
 /** Playlist version labels (lowercase, `[Źródło N]` cut) → addon version; the rest (and no label) is `PL`. */
 const VERSIONS: Record<string, string> = { lektor: 'Lektor PL', 'lektor-ai': 'Lektor PL AI', dubbing: 'Dubbing PL', napisy: 'Napisy PL' };
 const newsIdOf = (url: string) => Number(url.match(/\/(\d+)-[^/]*\.html$/)?.[1]) || 0;
-const decode = (s: string) => s.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&amp;/g, '&');
+export const decode = (s: string) => s.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&amp;/g, '&');
 
 /** Release quality the title page states: `cam` (CAM, TS, Kino), a resolution, or '' when vague (`HD`) or missing. */
 export function pageQuality(html: string) {

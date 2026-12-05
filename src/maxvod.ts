@@ -3,15 +3,15 @@ import type { Title } from './tmdb.ts';
 import { hostOf, type Link, type Source } from './source.ts';
 import { UA } from './direct.ts';
 import { norm } from './zaluknij.ts';
+import { decode } from './serialevip.ts';
 
 const BASE = 'https://maxvod.tv';
 /** Movie pages read for their IMDb id (same name, year ±1). */
 const MAX_PAGE_CANDIDATES = 3;
-/** `langKey` → addon version; `oryginal` (original audio, no PL) is dropped. */
-const VERSIONS: Record<string, string> = { lektor: 'Lektor PL', dubbing: 'Dubbing PL', napisy: 'Napisy PL', polski: 'PL' };
+/** `langKey` → addon version; the rest (`polski`) is `PL`; `oryginal` (original audio, no PL) is dropped. */
+const VERSIONS: Record<string, string> = { lektor: 'Lektor PL', dubbing: 'Dubbing PL', napisy: 'Napisy PL' };
 // mirrors serve the same video ids (myvidplay.com and doodstream.com both redirect to playmogo.com, vidmoly.net to vidmoly.biz; 2026-12-05)
 const ALIASES: Record<string, string> = { 'myvidplay.com': 'doodstream.com', 'playmogo.com': 'doodstream.com', 'vidmoly.biz': 'vidmoly.net' };
-const decode = (s: string) => s.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&amp;/g, '&');
 
 type Src = { uuid: string; quality: string | null; mediaType: string; langKey: string; variant?: string };
 
@@ -31,9 +31,9 @@ function parseSearch(html: string) {
  * IMDb id or none; series pages name no id. '' when nothing matches.
  * shortcut: first result page only (24 cards, substring search), enough for titles of a few words.
  */
-export async function findPage(get: (url: string) => Promise<string>, t: Title): Promise<string> {
+async function findPage(get: (url: string) => Promise<string>, t: Title): Promise<string> {
   const wanted = new Set([t.title, t.original].map(norm).filter(Boolean));
-  const near = (y: number) => !t.year || Math.abs(y - t.year) <= 1;
+  const near = (y: number) => !t.year || !y || Math.abs(y - t.year) <= 1;
   for (const q of new Set([t.title, t.original])) {
     const cards = parseSearch(await get(`${BASE}/search?q=${encodeURIComponent(q)}`))
       .filter((c) => c.type === t.type && c.names.some((n) => wanted.has(n)) && near(c.year))
@@ -43,8 +43,9 @@ export async function findPage(get: (url: string) => Promise<string>, t: Title):
       continue;
     }
     const candidates = cards.slice(0, MAX_PAGE_CANDIDATES);
-    const ids = await Promise.all(candidates.map(async (c) => (await get(`${BASE}/${c.path}`)).match(/imdb\.com\/title\/(tt\d+)/)?.[1]));
-    const hit = candidates.find((_, i) => ids[i] === t.imdb) ?? candidates.find((_, i) => !ids[i]);
+    const pages = await Promise.all(candidates.map((c) => get(`${BASE}/${c.path}`)));
+    const ids = pages.map((p) => p.match(/imdb\.com\/title\/(tt\d+)/)?.[1]);
+    const hit = candidates.find((_, i) => ids[i] === t.imdb) ?? candidates.find((_, i) => pages[i] && !ids[i]); // '' = page gone (404)
     if (hit) return hit.path;
   }
   return '';
@@ -58,9 +59,11 @@ export function maxvod(f: typeof fetch): Source {
     redirect: 'manual',
     signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
   });
+  /** Page HTML; '' on 404. */
   async function get(url: string, signal: AbortSignal) {
     const res = await f(url, init(signal));
     const body = await res.text();
+    if (res.status === 404) return '';
     if (!res.ok || body.includes('Zbyt wiele żądań')) throw new Error(`maxvod ${new URL(url).pathname}: HTTP ${res.status}`);
     return body;
   }
@@ -70,9 +73,10 @@ export function maxvod(f: typeof fetch): Source {
     const res = await f(BASE + path, init(signal));
     await res.body?.cancel();
     const location = res.headers.get('location');
-    if (res.status === 429 || res.status >= 500) throw new Error(`maxvod ${path}: HTTP ${res.status}`);
-    if (res.status !== 302 || !location) return '';
-    const url = new URL(location);
+    if (res.status === 404) return '';
+    const url = new URL(location ?? '', BASE);
+    // a redirect home (/login: Referer refused) or a throttle page is no link: thrown, not cached
+    if (res.status !== 302 || url.hostname === 'maxvod.tv') throw new Error(`maxvod ${path}: HTTP ${res.status} ${location ?? ''}`);
     url.search = '';
     url.hostname = ALIASES[url.hostname] ?? url.hostname;
     return url.href;

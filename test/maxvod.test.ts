@@ -127,4 +127,13 @@ test('throttle page (429, or 200 with the message) throws instead of caching a m
   await assert.rejects(maxvod(site(throttled(200)).fetch).links(diuna(2021), ctx().c), /maxvod \/search: HTTP 200/);
   const play = site((u) => (u.pathname.startsWith('/player/play/') ? html(fx('throttle-429.html'), 429) : undefined));
   await assert.rejects(maxvod(play.fetch).links(diuna(2021), ctx().c), /maxvod \/player\/play\/.+: HTTP 429/);
+  const login = site((u) => (u.pathname.startsWith('/player/play/') ? new Response(null, { status: 302, headers: { location: '/login' } }) : undefined));
+  await assert.rejects(maxvod(login.fetch).links(diuna(2021), ctx().c), /HTTP 302 \/login/, 'a refused Referer is no link to maxvod.tv');
+});
+
+test('a candidate movie page that is gone (404) is skipped, not an error', async () => {
+  const s = site((u) => (u.pathname === '/movie/diuna-dune-1984' ? html('not found', 404) : undefined));
+  const { c, logs } = ctx();
+  assert.deepEqual(await maxvod(s.fetch).links(diuna(2021), c), []);
+  assert.equal(logs[0].msg, 'maxvod: no match');
 });
