@@ -250,3 +250,32 @@ Referer `/player/…` and `/player/play/…` answer 302 to `/login`.
 | `player-diuna-proroctwo-s9e9.html` | same with `sezon=9&odcinek=9` | an episode the series lacks: the page serves S01E01 (`EP_SEZON = 1; EP_ODCINEK = 1`) |
 | `play-locations.json` | `GET /player/play/{uuid}[?original=1]` for every iframe source of the two player pages | path → 302 `Location`: voe.sx, streamlyplayero.online, bysezoxexe.com, doodstream.com, myvidplay.com, vidmoly.net, lulustream.com, luluvdo.com, vidara.to, savefiles.com, veev.to, each with maxvod's `md5`/`expires` query |
 | `throttle-429.html` | ~50 `/player/play/…` requests in 3 s | throttle page `Zbyt wiele żądań`: HTTP 429, `Retry-After: 10` (lifted after 10 s) |
+
+## filmyonline/
+
+Recorded on 2026-12-05 from the server (home IP) with Node `fetch`: one Byparr solve of `https://filmyonline.cc/`
+(~77 s, Firefox/Windows User-Agent), then every request with that User-Agent, `cf_clearance` only,
+`Referer: https://filmyonline.cc/` and `Accept: application/json`. The API answers the same without `XSRF-TOKEN`, without the
+session cookie, with a stale one, without `X-XSRF-TOKEN` and without `Accept`; a missing or foreign `Referer` gives 401.
+Every response sets fresh `XSRF-TOKEN` and session cookies (2 h); `cf_clearance` lasts a year. Trimmed like `obejrzyj/`:
+`seo` and `credits` dropped, and from `title` / `episode` also `images`, `keywords`, `genres`, `production_countries`,
+`primary_video`. No cookies, tokens or IPs in the files.
+
+| File | Request | What it shows |
+|---|---|---|
+| `search-kiler.json` | `GET /api/v1/search/Kiler?loader=searchAutocomplete` | 4 movies; `Kiler` 1997 (tt0127626, id 26125) is the last, after `Kiler-ów 2-óch` |
+| `search-diuna.json` | `GET /api/v1/search/Diuna?loader=searchAutocomplete` | `Diuna` 2021 (id 270) and 1984 (id 271), `Diuna: Część druga` (id 272), series `Diuna: Proroctwo` and `Diuna` 2000 (`is_series: true`) |
+| `search-oppenheimer.json` | `GET /api/v1/search/Oppenheimer?loader=searchAutocomplete` | `Oppenheimer` 2023 (tt15398776, id 1637) second, behind a documentary; people mixed in (`model_type: person`, `imdb_id` `nm…` or null, no `year`) |
+| `search-breaking-bad.json` | `GET /api/v1/search/Breaking%20Bad?loader=searchAutocomplete` | series `Breaking Bad` (tt0903747, id 1164) and two El Camino movies |
+| `search-no-results.json` | `GET /api/v1/search/Qwxzv%20Plorkt?loader=searchAutocomplete` | `results: []` |
+| `title-26125-kiler.json` | `GET /api/v1/titles/26125?loader=titlePage` | `full` `hd` `pl` videos on `myvidplay.com` and `streamtape.com` (name `Kiler PL`), one youtube `trailer` |
+| `title-272-diuna-czesc-druga.json` | `GET /api/v1/titles/272?loader=titlePage` | `filemoon.sx` ×2 and `dood.li`; version only in `name`: `… LektorPL`, `HD DUBBING PL`, `HD ENG` (filemoon ids are dead: Byse 404) |
+| `title-580-gladiator-2.json` | `GET /api/v1/titles/580?loader=titlePage` | `listeamed.net` (VidGuard, not dood) and `do7go.com`, both `Gladiator II LektorPL`; trailers and featurettes |
+| `title-12517-minecraft.json` | `GET /api/v1/titles/12517?loader=titlePage` | `dsvplay.com` `DubbingPL`, `vidara.to` `ENG/NapisyPL/DubbingPL`, `anonmp4.help` `ENG/DubbingPL` |
+| `title-271-diuna-1984.json` | `GET /api/v1/titles/271?loader=titlePage` | no `full` video, only `trailer`, `clip`, `teaser` and `behind the scenes` |
+| `title-404.json` | `GET /api/v1/titles/99999999?loader=titlePage` | HTTP 404 `No query results for model [App\Models\Title] 99999999` |
+| `episode-1164-s01e01.json` | `GET /api/v1/titles/1164/seasons/1/episodes/1?loader=episodePage` | `episode.videos[]`: one `dsvplay.com` video, name `Odcinek 1` (no version) |
+| `episode-404.json` | `GET /api/v1/titles/1164/seasons/1/episodes/99?loader=episodePage` | HTTP 404 `… [App\Models\Episode].` |
+| `season-404.json` | `GET /api/v1/titles/1164/seasons/9/episodes/9?loader=episodePage` | HTTP 404 `… [App\Models\Season].` |
+| `unauthorized-401.json` | the Kiler search without `Referer` (same cookie and UA) | HTTP 401 `{ "message": "" }` |
+| `cf-challenge.html` | the Kiler search without `cf_clearance` (or with another User-Agent) | HTTP 403, `cf-mitigated: challenge`, `<title>Just a moment...`; cut after `</head>` (the challenge script and its tokens dropped) |
