@@ -64,6 +64,7 @@ sites.
 | bajeczki24.pl | |
 | cda.pl | free movies only (no premium); matched by the upload title |
 | filman.cc | needs a free account, entered in the configurator |
+| filmyonline.cc | behind Cloudflare: the addon uses Byparr |
 | maxvod.tv | the site's own files are skipped (they need a Referer header) |
 | obejrzyj.to | |
 | ogladaj.cc | movies only; the same files as seriale.vip |
@@ -71,6 +72,9 @@ sites.
 | seriale.vip | |
 | vestroiakr.blogspot.com | |
 | zaluknij.cc | behind Cloudflare: the addon uses Byparr |
+
+Sites behind Cloudflare (filmyonline.cc, zaluknij.cc): the first requests after the addon starts (or after the cookie
+expires) give no streams from them for about a minute, while Byparr solves the challenge.
 
 ## 🎬 Video hostings
 
@@ -113,11 +117,11 @@ The configurator is at `/configure`. It has three steps: sources, hostings, inst
 | Component | Image | Purpose | Required |
 |---|---|---|---|
 | **addon** | built from this repo (`Dockerfile`, Node 22) | Stremio API, configurator, site search, extractors, `/play` redirects | yes |
-| **Byparr** | `ghcr.io/thephaseless/byparr` | solves the Cloudflare challenge (zaluknij.cc) and hands the cookie to the addon | yes |
+| **Byparr** | `ghcr.io/thephaseless/byparr` | solves the Cloudflare challenge (filmyonline.cc, zaluknij.cc) and hands the cookie to the addon | yes |
 | **MediaFlow Proxy** | `ghcr.io/mhdzumair/mediaflow-proxy-light` | extractors for hostings the addon does not handle itself; video proxy for IP-bound streams | no, but gives more hostings |
 | **reverse proxy** | your own (Caddy, Nginx Proxy Manager, Traefik, …) | HTTPS for the addon and MediaFlow inside the home network (the domain points to a private IP) | for Stremio |
 
-The `addon-data` volume (`/data`) keeps the Cloudflare cookie and the filman.cc and premiumsmart.eu sessions across restarts.
+The `addon-data` volume (`/data`) keeps the Cloudflare cookies (one per site) and the filman.cc and premiumsmart.eu sessions across restarts.
 
 ## 🔒 Security and network
 

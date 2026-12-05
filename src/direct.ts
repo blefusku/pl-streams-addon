@@ -2,7 +2,7 @@
 import { subtle } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { cdaStream } from './cda.ts';
-import { UA } from './source.ts';
+import { hostOf, UA } from './source.ts';
 export { UA }; // sources import it from here; cda.ts takes it from source.ts (direct.ts imports cda.ts)
 
 export type Subtitle = { id: string; url: string; lang: string };
@@ -28,9 +28,23 @@ const WRAPPER = 'streamlyplayero.online';
 const BYSE_HOSTS = ['mfw09.org', 'filemoon.sx', 'filemoon.to', WRAPPER];
 /** Streamtape mirrors (same video ids, same embed page): one hosting name, the one filman and zaluknij show. */
 const STREAMTAPE = /^(streamtape\.(com|net|to|xyz|cc|site)|strtape\.(cloud|tech)|streamta\.pe|strcloud\.link|stape\.fun|shavetape\.cash)$/;
-/** Hosting family of an embed hostname: `byse` for every Byse domain, `streamtape.com` for its mirrors, else the hostname. */
+// mirrors serving the same video ids as the main domain, whose extractor takes them only under that name (dood ids checked
+// live on doodstream.com 2026-12-05; dsvplay.com itself is dead; vidmoly.net redirects to vidmoly.biz)
+const MIRRORS: Record<string, string> = {
+  'myvidplay.com': 'doodstream.com', 'd000d.com': 'doodstream.com', 'dsvplay.com': 'doodstream.com', 'playmogo.com': 'doodstream.com',
+  'do7go.com': 'doodstream.com', 'dood.li': 'doodstream.com', 'vidmoly.biz': 'vidmoly.net',
+};
+/** Hosting family of an embed hostname: `byse` for every Byse domain, `streamtape.com` for its mirrors, the main domain of a MIRRORS one, else the hostname. */
 export const family = (hostname: string) =>
-  BYSE.test(hostname) || BYSE_HOSTS.includes(hostname) ? 'byse' : STREAMTAPE.test(hostname) ? 'streamtape.com' : hostname;
+  BYSE.test(hostname) || BYSE_HOSTS.includes(hostname) ? 'byse' : STREAMTAPE.test(hostname) ? 'streamtape.com' : (MIRRORS[hostname] ?? hostname);
+/** An embed URL of a MIRRORS hostname moved to the main domain; any other URL as it is. */
+export function unmirror(url: string) {
+  const main = MIRRORS[hostOf(url)];
+  if (!main) return url;
+  const u = new URL(url);
+  u.hostname = main;
+  return u.href;
+}
 /** Byse video code: the segment after `/e/` or `/d/` (wrapper URLs too). */
 export const byseCode = (url: string) => new URL(url).pathname.match(/^\/[ed]\/(\w+)/)?.[1];
 

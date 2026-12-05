@@ -64,6 +64,7 @@ z filmami i serialami.
 | bajeczki24.pl | |
 | cda.pl | tylko darmowe filmy (bez premium); dopasowanie po tytule wgranego pliku |
 | filman.cc | wymaga darmowego konta, podanego w konfiguratorze |
+| filmyonline.cc | za Cloudflare: addon używa Byparr |
 | maxvod.tv | własne pliki serwisu pominięte (wymagają nagłówka Referer) |
 | obejrzyj.to | |
 | ogladaj.cc | tylko filmy; te same pliki co seriale.vip |
@@ -71,6 +72,9 @@ z filmami i serialami.
 | seriale.vip | |
 | vestroiakr.blogspot.com | |
 | zaluknij.cc | za Cloudflare: addon używa Byparr |
+
+Serwisy za Cloudflare (filmyonline.cc, zaluknij.cc) przez ok. minutę po starcie addonu (albo po wygaśnięciu cookie) nie dają
+streamów, bo Byparr w tym czasie rozwiązuje challenge.
 
 ## 🎬 Hostingi wideo
 
@@ -112,11 +116,11 @@ Konfigurator jest pod `/configure`. Prowadzi przez trzy kroki: źródła, hostin
 | Element | Obraz | Do czego służy | Wymagany |
 |---|---|---|---|
 | **addon** | budowany z tego repo (`Dockerfile`, Node 22) | API Stremio, konfigurator, wyszukiwanie w serwisach, extractory, przekierowania `/play` | tak |
-| **Byparr** | `ghcr.io/thephaseless/byparr` | rozwiązuje challenge Cloudflare (zaluknij.cc) i oddaje cookie do addonu | tak |
+| **Byparr** | `ghcr.io/thephaseless/byparr` | rozwiązuje challenge Cloudflare (filmyonline.cc, zaluknij.cc) i oddaje cookie do addonu | tak |
 | **MediaFlow Proxy** | `ghcr.io/mhdzumair/mediaflow-proxy-light` | extractory hostingów, których addon nie obsługuje sam; proxy wideo dla streamów związanych z IP | nie, ale daje więcej hostingów |
 | **reverse proxy** | własne (Caddy, Nginx Proxy Manager, Traefik, …) | HTTPS dla addonu i MediaFlow w sieci domowej (domena wskazuje prywatny IP) | dla Stremio |
 
-Wolumen `addon-data` (`/data`) przechowuje cookie Cloudflare i sesje filman.cc oraz premiumsmart.eu między restartami.
+Wolumen `addon-data` (`/data`) przechowuje cookie Cloudflare (osobne dla każdego serwisu) i sesje filman.cc oraz premiumsmart.eu między restartami.
 
 ## 🔒 Bezpieczeństwo i sieć
 

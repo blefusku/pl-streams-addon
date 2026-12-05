@@ -5,6 +5,7 @@ import { findTitle, type Title } from './tmdb.ts';
 import { zaluknij } from './zaluknij.ts';
 import { obejrzyj } from './obejrzyj.ts';
 import { premiumsmart } from './premiumsmart.ts';
+import { filmyonline } from './filmyonline.ts';
 import { serialevip } from './serialevip.ts';
 import { bajeczki } from './bajeczki.ts';
 import { vestroiakr } from './vestroiakr.ts';
@@ -14,7 +15,7 @@ import { ogladaj } from './ogladaj.ts';
 import { maxvod } from './maxvod.ts';
 import { SITES, type Ctx, type Embed, type Link, type Query, type Source } from './source.ts';
 import { extract, extractorFor, lazyUrl, proxyUrl } from './mediaflow.ts';
-import { byseCode, directFor, family, type Resolved, type Subtitle } from './direct.ts';
+import { byseCode, directFor, family, unmirror, type Resolved, type Subtitle } from './direct.ts';
 import { ACCOUNTS, configurePage, formAccounts, formTimeout, hostsOff, pickLang } from './configure.ts';
 import { readFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -53,7 +54,7 @@ const manifest = (base: string) => ({
   id: 'pl.streams',
   version: '0.1.0',
   name: 'PL Streams',
-  description: 'Streams from Polish sites (bajeczki24.pl, cda.pl, filman.cc, maxvod.tv, obejrzyj.to, ogladaj.cc, premiumsmart.eu, seriale.vip, vestroiakr.blogspot.com, zaluknij.cc): direct hostings, more with MediaFlow Proxy',
+  description: 'Streams from Polish sites (bajeczki24.pl, cda.pl, filman.cc, filmyonline.cc, maxvod.tv, obejrzyj.to, ogladaj.cc, premiumsmart.eu, seriale.vip, vestroiakr.blogspot.com, zaluknij.cc): direct hostings, more with MediaFlow Proxy',
   resources: ['stream'],
   types: ['movie', 'series'],
   idPrefixes: ['tt'],
@@ -159,6 +160,7 @@ export function createApp(deps: Deps) {
     ogladaj(deps.fetch),
     maxvod(deps.fetch),
     premiumsmart({ fetch: deps.fetch, dataDir: env.DATA_DIR, secret: env.SECRET_KEY }),
+    filmyonline(cloudflareClient({ fetch: deps.fetch, byparrUrl: env.BYPARR_URL, dataDir: env.DATA_DIR, log, siteUrl: 'https://filmyonline.cc/' })),
   ];
   const mf = {
     fetch: deps.fetch,
@@ -209,7 +211,7 @@ export function createApp(deps: Deps) {
   /** One source end to end: links → hosting filter → extraction → streams. */
   async function sourceStreams(s: Source, q: Query, id: string, cfg: Config, ctx: Ctx, base: string, endsAt: number) {
     const t = q.title;
-    const links = (await s.links(q, ctx)).map((l) => ({ ...l, hosting: family(l.hosting) })); // byse*.com → byse
+    const links = (await s.links(q, ctx)).map((l) => ({ ...l, embedUrl: unmirror(l.embedUrl), hosting: family(l.hosting) })); // byse*.com → byse, dood mirrors → doodstream.com
     // AIOStreams marks URLs ending in .m3u8 as live (no seeking): hand out an addon redirect, stream URL encrypted
     // HLS gets an ISM-style suffix: ExoPlayer reads it as HLS (WuPlay error 3003 and stutter without a hint),
     // AIOStreams' live check (path ends in .m3u8) misses it
@@ -298,7 +300,7 @@ export function createApp(deps: Deps) {
           log: (e) => log({ source: s.name, id, ...e }),
           cached: (key, ttl, fn) => cached(`${s.name}:${key}`, orEmpty(TTL[ttl]), fn),
           account: cfg.accounts?.[s.name],
-          usable: (hosting) => usableLink({ hosting }), // directFor knows every Byse domain
+          usable: (hosting) => usableLink({ hosting: family(hosting) }), // mirrors too, not only Byse domains
         };
         const h = health.get(s.name) ?? { fails: 0, until: 0, last: 0 };
         health.set(s.name, h);

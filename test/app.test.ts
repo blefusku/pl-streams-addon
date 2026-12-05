@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
@@ -1466,4 +1466,52 @@ test('vestroiakr: Miasteczko Halloween (1993) → feed search → post → FileM
   assert.equal(list[0].behaviorHints.filename, 'The.Nightmare.Before.Christmas.1993.720p.WEB-DL.PL.DUBBING.mp4');
   assert.equal((await target(list[0].url)).href, BYSE_STRAIGHT);
   assert.ok(s.calls.some((c) => c.href === 'https://filemoon.to/api/videos/g8yrxywxv1ah/embed/details'));
+});
+
+// ---- PLS-22: dood mirrors ----
+
+test('dood mirror embeds are renamed to doodstream.com before extraction: hosting matched, MediaFlow Doodstream extractor found', async () => {
+  const mirrors = ['myvidplay.com', 'd000d.com', 'dsvplay.com', 'playmogo.com', 'do7go.com', 'dood.li', 'www.dood.li'];
+  const links = mirrors.map((h, i): Link => ({ embedUrl: `https://${h}/e/dood${i}`, hosting: h.replace(/^www\./, ''), version: 'Lektor', quality: 'wysoka', service: 'other' }));
+  const s = await start(web(), { env: solvedEnv(), sources: [source('other', async () => links)] });
+  const list = await streams(s, 'tt1375666', 'movie', ['other']);
+  assert.equal(list.length, mirrors.length);
+  assert.ok(list.every((x) => x.description === 'Lektor PL · 720p · other · doodstream.com'), list.map((x) => x.description).join());
+  const sent = s.calls.filter((c) => c.pathname === '/extractor/video').map((c) => [c.searchParams.get('host'), c.searchParams.get('d')]);
+  assert.deepEqual(sent.sort(), mirrors.map((_, i) => ['Doodstream', `https://doodstream.com/e/dood${i}`]));
+});
+
+// ---- PLS-22: filmyonline.cc ----
+
+/** filmyonline.cc behind the same Cloudflare gate as zaluknij (cookie + UA), 401 without `Referer`. */
+const filmyonlineWeb: Route = (u, init) => {
+  if (u.hostname !== 'filmyonline.cc') return;
+  const h = new Headers(init.headers);
+  if (!h.get('cookie')?.includes('cf_clearance=ok') || h.get('user-agent') !== UA) return challenge();
+  if (h.get('referer') !== 'https://filmyonline.cc/') return json('{"message":""}', 401);
+  if (u.pathname === '/api/v1/search/Kiler') return json(fx('filmyonline/search-kiler.json'));
+  if (u.pathname === '/api/v1/titles/26125') return json(fx('filmyonline/title-26125-kiler.json'));
+  return json(fx('filmyonline/title-404.json'), 404);
+};
+
+test('filmyonline is a default source behind Cloudflare: empty list and no cache during the solve, then a myvidplay link as doodstream.com', async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  const byparr: Route = async (u, init) => {
+    if (u.origin !== 'http://byparr:8191') return;
+    assert.equal(JSON.parse(String(init.body)).url, 'https://filmyonline.cc/');
+    await gate;
+    return json(JSON.stringify({ status: 'ok', solution: { userAgent: UA, cookies: [{ name: 'cf_clearance', value: 'ok' }] } }));
+  };
+  const e = env();
+  const s = await start(web((u, i) => filmyonlineWeb(u, i) ?? byparr(u, i)), { env: e });
+  assert.match(await page(s.base, '?lang=pl'), /value="filmyonline" checked><b>filmyonline\.cc/);
+  assert.deepEqual(await streams(s, 'tt0127626', 'movie', ['filmyonline']), []);
+  assert.ok(s.logs.some((l) => (l as { source?: string; msg?: string }).source === 'filmyonline' && (l as { msg: string }).msg === 'source failed'));
+  release();
+  await new Promise((r) => setTimeout(r, 20));
+  const list = await streams(s, 'tt0127626', 'movie', ['filmyonline']);
+  assert.deepEqual(list.map((x) => x.description), ['PL · 720p · filmyonline.cc · doodstream.com']); // streamtape is not routed in web(): extraction fails
+  assert.ok(s.calls.some((c) => c.searchParams.get('d') === 'https://doodstream.com/e/9sdp3p8lbmei'));
+  assert.ok(existsSync(join(e.DATA_DIR, 'cf-filmyonline.cc.json')), 'own clearance file');
 });

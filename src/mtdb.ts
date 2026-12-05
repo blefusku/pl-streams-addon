@@ -1,17 +1,17 @@
 import { hostOf, type Ctx, type Link, type Source } from './source.ts';
 
-export type Video = { src: string; quality: string | null; language_type: string | null; category?: string };
+export type Video = { src: string; quality: string | null; language_type?: string | null; category?: string; name?: string | null };
 
 /**
  * A site on the MTDb script (Vebto, Laravel): JSON API searched by PL then original title, matched by `imdb_id`;
  * `videos[]` of `titlePage` / `episodePage` become links. `api` GETs a path under `/api/v1/` (null on 404, throws otherwise):
- * each site opens the API its own way. `link` maps a video to the addon's version and quality.
+ * each site opens the API its own way. `link` maps a video to the addon's version and quality, or null to drop it.
  */
 export function mtdb(site: {
   name: string;
   searchLoader: string;
   api: (path: string, ctx: Ctx) => Promise<any>;
-  link: (v: Video) => Pick<Link, 'version' | 'quality'>;
+  link: (v: Video) => Pick<Link, 'version' | 'quality'> | null;
 }): Source {
   const { name, api } = site;
   return {
@@ -36,7 +36,8 @@ export function mtdb(site: {
         return videos.flatMap((v): Link[] => {
           const hosting = hostOf(v.src);
           // trailers, clips, featurettes out; a video without `category` counts as full
-          return hosting && (v.category ?? 'full') === 'full' ? [{ embedUrl: v.src, hosting, ...site.link(v), service: name }] : [];
+          const l = hosting && (v.category ?? 'full') === 'full' && site.link(v);
+          return l ? [{ embedUrl: v.src, hosting, ...l, service: name }] : [];
         });
       });
     },
