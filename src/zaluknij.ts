@@ -1,3 +1,4 @@
+import type { CfRequest } from './cloudflare.ts';
 import type { Title } from './tmdb.ts';
 import type { Link, Source } from './source.ts';
 
@@ -68,7 +69,7 @@ export function episodeUrl(seriesHtml: string, season: number, episode: number):
 }
 
 /** zaluknij.cc as a source; `request` is the Cloudflare client (the site sits behind a challenge). */
-export function zaluknij(request: (url: string, init: { signal?: AbortSignal }) => Promise<Response>): Source {
+export function zaluknij(request: CfRequest): Source {
   return {
     name: 'zaluknij',
     async links({ title, season, episode }, { signal, log, cached, time }) {

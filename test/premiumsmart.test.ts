@@ -162,12 +162,15 @@ for (const [why, stale] of [
     assert.equal(s.state.logins, 2);
   });
 
-test('still a guest after a new login: the request fails once (nothing cached), no login loop', async () => {
+test('still a guest after a new login: empty list, logged, the account cools down (no login loop)', async () => {
   const s = setup();
   await s.links(DIUNA);
   s.state.override = (u) => (u.pathname.startsWith('/api/v1/titles/') ? json(fx('title-1196496-guest.json')) : undefined);
-  await assert.rejects(s.links(DIUNA), /premiumsmart titles\/1196496\?loader=titlePage: still a guest after a new login/);
+  assert.deepEqual(await s.links(DIUNA), []);
+  assert.match(String(s.logs.find((l) => l.msg === 'premiumsmart: login failed')?.error), /still a guest after a new login/);
   assert.equal(s.state.logins, 2);
+  assert.deepEqual(await s.links(DIUNA), []);
+  assert.equal(s.state.logins, 2, 'no new login while the account cools down');
 });
 
 test('a login answer other than 422 (site trouble) is an error, not a wrong-password cooldown', async () => {

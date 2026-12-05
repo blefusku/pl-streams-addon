@@ -1,6 +1,6 @@
 import { accountSessions, cookieOf, LoginError } from './account.ts';
 import { mtdb } from './mtdb.ts';
-import type { Account, Source } from './source.ts';
+import type { Account, Ctx, Source } from './source.ts';
 
 const BASE = 'https://premiumsmart.eu';
 /** Without `Referer` the API answers 401. */
@@ -35,22 +35,26 @@ export function premiumsmart(opts: { fetch: typeof fetch; dataDir: string; secre
     return remember;
   }
 
-  const { keyOf, session } = accountSessions({ name: 'premiumsmart', dataDir: opts.dataDir, secret: opts.secret, login });
+  const { session, cooldown, withAccount } = accountSessions({ name: 'premiumsmart', user: 'e-mail', dataDir: opts.dataDir, secret: opts.secret, login });
 
-  const site = mtdb({
+  const site = mtdb<Ctx & { account: Account }>({
     name: 'premiumsmart',
     searchLoader: 'searchPage',
-    /** A rejected cookie (401/419, or 200 as a guest with `requires_auth`: seen live 2026-12-05) → one new login and one retry. */
+    /**
+     * A rejected cookie (401/419, or 200 as a guest with `requires_auth`: seen live 2026-12-05) → one new login and one retry;
+     * still a guest after it → the account cools down like a wrong password.
+     */
     async api(path, { account, signal }) {
-      let cookie = await session(account!);
+      let cookie = await session(account);
       for (let retry = false; ; retry = true) {
         const res = await f(`${BASE}/api/v1/${path}`, { headers: { ...HEADERS, cookie }, signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]) });
         if (res.status === 404) return (await res.body?.cancel(), null);
         const body = res.ok ? await res.json() : (await res.body?.cancel(), null);
         if (res.ok && !body?.requires_auth) return body;
         if (!res.ok && res.status !== 401 && res.status !== 419) throw new Error(`premiumsmart ${path}: HTTP ${res.status}`);
-        if (retry) throw new Error(`premiumsmart ${path}: ${res.ok ? 'still a guest' : `HTTP ${res.status}`} after a new login`);
-        cookie = await session(account!, cookie);
+        if (retry && res.ok) throw (cooldown(account), new LoginError(`premiumsmart ${path}: still a guest after a new login`));
+        if (retry) throw new Error(`premiumsmart ${path}: HTTP ${res.status} after a new login`);
+        cookie = await session(account, cookie);
       }
     },
     link: (v) => ({ version: VERSIONS[v.language_type ?? ''] ?? v.language_type ?? 'PL', quality: v.language_type === 'CAM' ? 'cam' : (v.quality ?? '') }),
@@ -58,19 +62,6 @@ export function premiumsmart(opts: { fetch: typeof fetch; dataDir: string; secre
 
   return {
     name: 'premiumsmart',
-    async links(q, ctx) {
-      if (!ctx.account) {
-        ctx.log({ msg: 'premiumsmart: no e-mail and password in the config, skipped' });
-        return [];
-      }
-      try {
-        await session(ctx.account); // logs in before the shared cache: a wrong password never gets cached links
-        return await site.links(q, ctx);
-      } catch (e) {
-        if (!(e instanceof LoginError)) throw e;
-        ctx.log({ msg: 'premiumsmart: login failed', account: keyOf(ctx.account), error: e.message });
-        return [];
-      }
-    },
+    links: (q, ctx) => withAccount(ctx, (account) => site.links(q, { ...ctx, account })),
   };
 }

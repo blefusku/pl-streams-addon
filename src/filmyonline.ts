@@ -1,3 +1,4 @@
+import type { CfRequest } from './cloudflare.ts';
 import { mtdb } from './mtdb.ts';
 import type { Source } from './source.ts';
 
@@ -14,7 +15,7 @@ function versionOf(name: string) {
 }
 
 /** filmyonline.cc (MTDb, the obejrzyj.to script), no account; `request` is the Cloudflare client (Turnstile on the whole domain). */
-export function filmyonline(request: (url: string, init: { signal?: AbortSignal; headers?: Record<string, string> }) => Promise<Response>): Source {
+export function filmyonline(request: CfRequest): Source {
   return mtdb({
     name: 'filmyonline',
     searchLoader: 'searchAutocomplete',

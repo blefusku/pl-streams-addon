@@ -99,7 +99,7 @@ export function filman(opts: { fetch: typeof fetch; dataDir: string; secret: str
     return remember;
   }
 
-  const { keyOf, session } = accountSessions({ name: 'filman', dataDir: opts.dataDir, secret: opts.secret, login });
+  const { session, withAccount } = accountSessions({ name: 'filman', user: 'login', dataDir: opts.dataDir, secret: opts.secret, login });
 
   /** Content page with the account cookie; `302 /logowanie` (cookie expired) → one new login and one retry. */
   async function page(a: Account, url: string, signal: AbortSignal): Promise<string> {
@@ -132,14 +132,10 @@ export function filman(opts: { fetch: typeof fetch; dataDir: string; secret: str
 
   return {
     name: 'filman',
-    async links({ title, season, episode }, { signal, log, cached, time, account, usable }) {
-      if (!account) {
-        log({ msg: 'filman: no login and password in the config, skipped' });
-        return [];
-      }
-      const get = (url: string) => page(account, url, signal);
-      try {
-        await session(account); // logs in before the shared cache: a wrong password never gets cached links
+    links: ({ title, season, episode }, ctx) =>
+      withAccount(ctx, async (account) => {
+        const { signal, log, cached, time, usable } = ctx;
+        const get = (url: string) => page(account, url, signal);
         const url = await cached(`page:${title.imdb}`, 'page', async () => {
           const found = await time('search', () => findPage(get, title));
           if (!found) log({ msg: 'filman: no match', title: title.title, original: title.original, year: title.year });
@@ -176,11 +172,6 @@ export function filman(opts: { fetch: typeof fetch; dataDir: string; secret: str
           if (wanted.length && !links.flat().length) throw new Error(`filman: all ${wanted.length} links failed`);
           return links.flat();
         });
-      } catch (e) {
-        if (!(e instanceof LoginError)) throw e;
-        log({ msg: 'filman: login failed', account: keyOf(account), error: e.message });
-        return [];
-      }
-    },
+      }),
   };
 }

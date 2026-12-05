@@ -28,8 +28,10 @@ const WRAPPER = 'streamlyplayero.online';
 const BYSE_HOSTS = ['mfw09.org', 'filemoon.sx', 'filemoon.to', WRAPPER];
 /** Streamtape mirrors (same video ids, same embed page): one hosting name, the one filman and zaluknij show. */
 const STREAMTAPE = /^(streamtape\.(com|net|to|xyz|cc|site)|strtape\.(cloud|tech)|streamta\.pe|strcloud\.link|stape\.fun|shavetape\.cash)$/;
-// mirrors serving the same video ids as the main domain, whose extractor takes them only under that name (dood ids checked
-// live on doodstream.com 2026-12-05; dsvplay.com itself is dead; vidmoly.net redirects to vidmoly.biz)
+/**
+ * Mirrors serving the same video ids as the main domain, whose extractor takes them only under that name (dood ids checked
+ * live on doodstream.com 2026-12-05; dsvplay.com itself is dead; vidmoly.net redirects to vidmoly.biz).
+ */
 const MIRRORS: Record<string, string> = {
   'myvidplay.com': 'doodstream.com', 'd000d.com': 'doodstream.com', 'dsvplay.com': 'doodstream.com', 'playmogo.com': 'doodstream.com',
   'do7go.com': 'doodstream.com', 'dood.li': 'doodstream.com', 'vidmoly.biz': 'vidmoly.net',

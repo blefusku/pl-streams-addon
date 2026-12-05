@@ -6,6 +6,9 @@ export class ChallengeError extends Error {}
 
 type Clearance = { cookie: string; userAgent: string };
 
+/** A request through the Cloudflare client of one site. */
+export type CfRequest = ReturnType<typeof cloudflareClient>;
+
 /**
  * The one HTTP client for Cloudflare-protected sites: plain fetch with the cf_clearance cookie and the
  * User-Agent Byparr solved with (both bound to our egress IP), plus the caller's headers. On a challenge it

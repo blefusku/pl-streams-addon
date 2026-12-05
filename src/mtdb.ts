@@ -1,4 +1,4 @@
-import { hostOf, type Ctx, type Link, type Source } from './source.ts';
+import { hostOf, type Ctx, type Link, type Query } from './source.ts';
 
 export type Video = { src: string; quality: string | null; language_type?: string | null; category?: string; name?: string | null };
 
@@ -7,12 +7,12 @@ export type Video = { src: string; quality: string | null; language_type?: strin
  * `videos[]` of `titlePage` / `episodePage` become links. `api` GETs a path under `/api/v1/` (null on 404, throws otherwise):
  * each site opens the API its own way. `link` maps a video to the addon's version and quality, or null to drop it.
  */
-export function mtdb(site: {
+export function mtdb<C extends Ctx = Ctx>(site: {
   name: string;
   searchLoader: string;
-  api: (path: string, ctx: Ctx) => Promise<any>;
+  api: (path: string, ctx: C) => Promise<any>;
   link: (v: Video) => Pick<Link, 'version' | 'quality'> | null;
-}): Source {
+}): { name: string; links: (q: Query, ctx: C) => Promise<Link[]> } {
   const { name, api } = site;
   return {
     name,
