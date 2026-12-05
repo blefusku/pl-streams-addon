@@ -4,7 +4,7 @@ import type { Title } from './tmdb.ts';
 export const hostOf = (url: string) => (URL.canParse(url) ? new URL(url).hostname.replace(/^www\./, '') : '');
 
 /** Source name → site; the configure page lists them alphabetically by site. */
-export const SITES: Record<string, string> = { zaluknij: 'zaluknij.cc', obejrzyj: 'obejrzyj.to', serialevip: 'seriale.vip', filman: 'filman.cc', bajeczki: 'bajeczki24.pl', vestroiakr: 'vestroiakr.blogspot.com', cda: 'cda.pl', ogladaj: 'ogladaj.cc' };
+export const SITES: Record<string, string> = { zaluknij: 'zaluknij.cc', obejrzyj: 'obejrzyj.to', serialevip: 'seriale.vip', filman: 'filman.cc', bajeczki: 'bajeczki24.pl', vestroiakr: 'vestroiakr.blogspot.com', cda: 'cda.pl', ogladaj: 'ogladaj.cc', maxvod: 'maxvod.tv' };
 
 /** One link to a hosting embed; `service` is the source name. */
 export type Link = { embedUrl: string; hosting: string; version: string; quality: string; service: string };

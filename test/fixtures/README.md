@@ -231,3 +231,22 @@ hold the IMDb and TMDB ids). Search pages are trimmed to `#dle-content` up to `<
 | `film-3301-posluchaj-co-chce-ci-powiedziec.html` | `GET /film/3301-posuchaj-co-chc-ci-powiedzie.html` | `autoembed.pro/embed/movie/1276722` (TMDB id), Polish film |
 | `film-487-pszczelarz.html` | `GET /film/487-pszczelarz.html` | `autoembed` names tt15314262 |
 | `film-3408-bordo.html`, `film-3164-stan-wyjatkowy.html`, `film-3111-droga-mleczna.html` | the first three `story=9360` hits | each names another IMDb id |
+
+## maxvod/
+
+Recorded on 2026-12-05 from this Mac with Node `fetch` (desktop Chrome User-Agent, `Referer: https://maxvod.tv/`, no
+cookies, `redirect: 'manual'`). Pages are kept whole (no session data in them: `LOGGED_IN = false`). Without a maxvod
+Referer `/player/…` and `/player/play/…` answer 302 to `/login`.
+
+| File | Request | What it shows |
+|---|---|---|
+| `search-diuna.html` | `GET /search?q=Diuna` | 4 movie and 2 series cards; `/movie/diuna-dune-1984` is the 2021 film (card year `2021`, the slug lies), `Diuna 3D / Dune 3D` 1984 |
+| `search-dune.html` | `GET /search?q=Dune` | substring search: the same Diuna cards plus `Ładunek…` titles |
+| `search-diuna-proroctwo.html` | `GET /search?q=Diuna%3A%20Proroctwo` | one series card `Diuna: Proroctwo` (no original title in `alt`), year 2024 |
+| `search-no-results.html` | `GET /search?q=Qwxzv%20Plorkt` | `Brak wyników`, no cards |
+| `movie-diuna-dune-1984.html` | `GET /movie/diuna-dune-1984` | movie page: `imdb.com/title/tt1160419`, year `bi-calendar3` 2021 (series pages name no IMDb id) |
+| `player-diuna-dune-1984.html` | `GET /player/diuna-dune-1984` | `const SOURCES` with 2 `video` (own CDN) and 7 `iframe` sources, `langKey` `polski`/`lektor`, quality `1080p`/`HD` |
+| `player-diuna-proroctwo-s1e2.html` | `GET /player/series/diuna-proroctwo-dune-prophecy?sezon=1&odcinek=2` | `EP_SEZON = 1; EP_ODCINEK = 2`, 15 iframe sources (`variant: original` among them), `lektor`/`napisy`, quality `720p`/`Wysoka` |
+| `player-diuna-proroctwo-s9e9.html` | same with `sezon=9&odcinek=9` | an episode the series lacks: the page serves S01E01 (`EP_SEZON = 1; EP_ODCINEK = 1`) |
+| `play-locations.json` | `GET /player/play/{uuid}[?original=1]` for every iframe source of the two player pages | path → 302 `Location`: voe.sx, streamlyplayero.online, bysezoxexe.com, doodstream.com, myvidplay.com, vidmoly.net, lulustream.com, luluvdo.com, vidara.to, savefiles.com, veev.to, each with maxvod's `md5`/`expires` query |
+| `throttle-429.html` | ~50 `/player/play/…` requests in 3 s | throttle page `Zbyt wiele żądań`: HTTP 429, `Retry-After: 10` (lifted after 10 s) |

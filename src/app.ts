@@ -10,6 +10,7 @@ import { vestroiakr } from './vestroiakr.ts';
 import { filman } from './filman.ts';
 import { cda } from './cda.ts';
 import { ogladaj } from './ogladaj.ts';
+import { maxvod } from './maxvod.ts';
 import { SITES, type Ctx, type Embed, type Link, type Query, type Source } from './source.ts';
 import { extract, extractorFor, lazyUrl, proxyUrl } from './mediaflow.ts';
 import { byseCode, directFor, family, type Resolved, type Subtitle } from './direct.ts';
@@ -51,7 +52,7 @@ const manifest = (base: string) => ({
   id: 'pl.streams',
   version: '0.1.0',
   name: 'PL Streams',
-  description: 'Streams from Polish sites (zaluknij.cc, obejrzyj.to, seriale.vip, filman.cc, bajeczki24.pl, vestroiakr.blogspot.com): direct hostings, more with MediaFlow Proxy',
+  description: 'Streams from Polish sites (bajeczki24.pl, cda.pl, filman.cc, maxvod.tv, obejrzyj.to, ogladaj.cc, seriale.vip, vestroiakr.blogspot.com, zaluknij.cc): direct hostings, more with MediaFlow Proxy',
   resources: ['stream'],
   types: ['movie', 'series'],
   idPrefixes: ['tt'],
@@ -155,6 +156,7 @@ export function createApp(deps: Deps) {
     vestroiakr(deps.fetch),
     cda(deps.fetch),
     ogladaj(deps.fetch),
+    maxvod(deps.fetch),
   ];
   const mf = {
     fetch: deps.fetch,

@@ -61,12 +61,15 @@ z filmami i serialami.
 
 | Serwis | Uwagi |
 |---|---|
-| zaluknij.cc | za Cloudflare: addon używa Byparr |
-| obejrzyj.to | |
-| seriale.vip | |
-| filman.cc | wymaga darmowego konta, podanego w konfiguratorze |
 | bajeczki24.pl | |
+| cda.pl | tylko darmowe filmy (bez premium); dopasowanie po tytule wgranego pliku |
+| filman.cc | wymaga darmowego konta, podanego w konfiguratorze |
+| maxvod.tv | własne pliki serwisu pominięte (wymagają nagłówka Referer) |
+| obejrzyj.to | |
+| ogladaj.cc | tylko filmy; te same pliki co seriale.vip |
+| seriale.vip | |
 | vestroiakr.blogspot.com | |
+| zaluknij.cc | za Cloudflare: addon używa Byparr |
 
 ## 🎬 Hostingi wideo
 
@@ -75,10 +78,10 @@ MediaFlow Proxy.
 
 | Tryb | Hostingi | Co jest potrzebne |
 |---|---|---|
-| **Bezpośrednio** (extractor w addonie) | Byse (z FileMoon), savefiles, vidara, vidneo, KVS (fsst.online, secvideo1.online) | sam addon |
-| **Przez MediaFlow** | Voe, Doodstream, Vidmoly, Vidoza, Streamtape | addon + MediaFlow Proxy |
+| **Bezpośrednio** (extractor w addonie) | Byse (z FileMoon), cda.pl, savefiles, Streamtape, vidara, vidneo, KVS (fsst.online, secvideo1.online) | sam addon |
+| **Przez MediaFlow** | Voe, Doodstream, Vidmoly, Vidoza | addon + MediaFlow Proxy |
 
-Byse i KVS wiążą adres streamu z IP, z którego addon go pobrał. W sieci domowej player gra taki stream
+Byse, KVS i Streamtape wiążą adres streamu z IP, z którego addon go pobrał. W sieci domowej player gra taki stream
 bezpośrednio. Poza domem (np. na LTE) addon kieruje go przez MediaFlow (zmienna `HOME_NETS`).
 
 ## 🔄 Jak to działa
@@ -146,7 +149,7 @@ dalej nie jest wystawiony do internetu. Sprawdź, którędy płynie ruch:
 - **Wideo idzie do playera, nie przez AIOStreams.** Player dostaje z AIOStreams adresy hostingów,
   `ADDON_PUBLIC_URL` (`/play`) i `MEDIAFLOW_PUBLIC_URL`. Player musi mieć dostęp do tych adresów: w
   domu przez LAN, poza domem przez VPN.
-- **Poza domem:** hostingi przez MediaFlow oraz Byse i KVS (związane z domowym IP) idą z hostingu do
+- **Poza domem:** hostingi przez MediaFlow oraz Byse, KVS i Streamtape (związane z domowym IP) idą z hostingu do
   MediaFlow w domu, a potem przez VPN do telefonu. Ten ruch zużywa Twój upload.
 - **Proxy w AIOStreams:** jeśli je włączysz, wideo idzie też przez VPS. Ruch płynie wtedy przez tunel
   do VPS i z VPS do playera.
