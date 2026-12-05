@@ -8,7 +8,7 @@ export type Config = { sources: string[]; hostsOff: string[]; accounts?: Record<
 
 /** Response time limit: Stremio desktop and AIOStreams give up at about 5 s unless the AIOStreams addon timeout is raised. */
 /** `step`: the form's arrows go 1000, 1500, 2000…; typed values are rounded to it. */
-export const TIMEOUT = { min: 1000, max: 12000, def: 4500, step: 500 };
+export const TIMEOUT = { min: 1000, max: 12000, def: 5500, step: 500 };
 const validTimeout = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= TIMEOUT.min && (v as number) <= TIMEOUT.max;
 
 const key = (secret: string) => createHash('sha256').update(secret).digest();

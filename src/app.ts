@@ -157,7 +157,7 @@ export function createApp(deps: Deps) {
     url: env.MEDIAFLOW_URL ?? '',
     publicUrl: env.MEDIAFLOW_PUBLIC_URL || env.MEDIAFLOW_URL || '',
     password: env.MEDIAFLOW_PASSWORD ?? '',
-    timeoutMs: deps.extractTimeoutMs ?? 3000,
+    timeoutMs: deps.extractTimeoutMs ?? Math.round((TIMEOUT.def * 2) / 3),
   };
 
   const homeNets = new BlockList();
@@ -176,7 +176,7 @@ export function createApp(deps: Deps) {
   const health = new Map<string, { fails: number; until: number; last: number }>();
   /** Direct wins over MediaFlow; MediaFlow only when configured. */
   const usableLink = (l: Pick<Link, 'hosting'>) => Boolean(directFor(l) || (env.MEDIAFLOW_URL && extractorFor(l)));
-  /** The user's limit scales the deps (default budget 4500 ms, per-link cap 3000 ms = 2/3 of it); tests inject small deps. */
+  /** The user's limit scales the deps (default budget TIMEOUT.def, per-link cap 2/3 of it); tests inject small deps. */
   const scale = (cfg: Config) => (cfg.timeoutMs ?? TIMEOUT.def) / TIMEOUT.def;
   const resolve = (l: Embed, signal: AbortSignal, timeoutMs: number): Promise<Resolved> =>
     directFor(l)?.(deps.fetch, l.embedUrl, l.hosting === 'byse' ? AbortSignal.timeout(BYSE_TIMEOUT_MS) : AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])) ??

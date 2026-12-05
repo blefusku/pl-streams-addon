@@ -91,7 +91,7 @@ a stream directly. Away from home (e.g. on LTE) the addon sends it through Media
 3. The addon searches the chosen sites. For sites behind Cloudflare, Byparr solves the challenge and
    returns a cookie.
 4. The addon turns hosting links into stream URLs: (4a) itself or (4b) through MediaFlow.
-5. The addon returns the stream list within the time limit (default 4.5 s). Slow links, e.g. Byse,
+5. The addon returns the stream list within the time limit (default 5.5 s). Slow links, e.g. Byse,
    finish in the background and are ready on the next open.
 6. The player plays the stream (6a) from the hosting directly or (6b) through MediaFlow, which relays
    all the video traffic.
@@ -268,7 +268,7 @@ docker compose -f deploy/compose.yml -f deploy/compose.mediaflow.yml --env-file 
 > [!TIP]
 > In AIOStreams, add a custom addon and paste the manifest URL. Set its addon Timeout at least 500 ms
 > above the time limit from the configurator. Otherwise AIOStreams cuts the request and shows no PL
-> Streams streams.
+> Streams streams. Plain Stremio waits about 5 s: set the limit to 4500 ms there.
 
 Stremio installs addons from outside `localhost` only from an HTTPS address. AIOStreams, Nuvio and
 WuPlay accept an `http` address with the local IP, e.g. `http://LAN_IP:7000`.

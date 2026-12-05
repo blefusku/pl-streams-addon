@@ -3,7 +3,7 @@ import type { Title } from './tmdb.ts';
 /** Hosting name of an embed URL without `www.`; '' for a malformed URL. */
 export const hostOf = (url: string) => (URL.canParse(url) ? new URL(url).hostname.replace(/^www\./, '') : '');
 
-/** Source name → site, in configure page order. */
+/** Source name → site; the configure page lists them alphabetically by site. */
 export const SITES: Record<string, string> = { zaluknij: 'zaluknij.cc', obejrzyj: 'obejrzyj.to', serialevip: 'seriale.vip', filman: 'filman.cc', bajeczki: 'bajeczki24.pl', vestroiakr: 'vestroiakr.blogspot.com' };
 
 /** One link to a hosting embed; `service` is the source name. */
